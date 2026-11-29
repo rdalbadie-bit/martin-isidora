@@ -28,8 +28,8 @@ const MSJ_SOLO = '¡Hola, {nombre}! ¡Nos casamos! {novio} y yo queremos invitar
   'Abre tu invitación y confírmanos aquí: {link}';
 const MSJ_PAREJA = '¡Hola, {nombre} y {acompañante}! ¡Nos casamos! {novio} y yo queremos invitarlos' + FIN +
   'Abran su invitación y confírmennos aquí: {link}';
-const MSJ_SIN_NOMBRE = '¡Hola, {nombre}! ¡Nos casamos! {novio} y yo queremos invitarte, junto a tu acompañante,' + FIN +
-  'Abre tu invitación y confírmanos aquí: {link}';
+const MSJ_SIN_NOMBRE = '¡Hola, {nombre} y acompañante! ¡Nos casamos! {novio} y yo queremos invitarlos' + FIN +
+  'Abran su invitación y confírmennos aquí: {link}';
 
 /* ---------- Menú ---------- */
 function onOpen() {
