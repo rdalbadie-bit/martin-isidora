@@ -140,6 +140,7 @@ function configurar() {
   res.setColumnWidth(1, 260); res.setColumnWidth(2, 90); res.setColumnWidth(3, 40);
   res.setColumnWidth(4, 200); res.setColumnWidth(5, 220); res.setColumnWidth(6, 260);
 
+  colorearCampos();
   ss.setActiveSheet(inv);
   return 'Planilla lista';
 }
@@ -277,4 +278,13 @@ function limpia_(s, max) {
 
 function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- Columnas que se escriben a mano, en celeste ---------- */
+function colorearCampos() {
+  const sh = SpreadsheetApp.getActive().getSheetByName('Invitados');
+  const n = sh.getMaxRows() - 1;
+  sh.getRange('B1:G1').setBackground('#A9D8F5').setFontColor('#0B3A5B');
+  sh.getRange(2, 2, n, 6).setBackground('#E3F3FD')
+    .setBorder(true, true, true, true, true, true, '#B5D9F0', SpreadsheetApp.BorderStyle.SOLID);
 }
