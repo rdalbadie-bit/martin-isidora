@@ -994,7 +994,7 @@ img { display: block; max-width: 100%; height: auto; }
   /* ===== Carrusel de polaroids: pasa solo al llegar a la sección; se detiene con el dedo encima ===== */
   const slides = $('slides'), dotsBox = $('dots');
   const slideEls = Array.from(slides.children);
-  const AUTO_MS = 3500;                       // tiempo que se ve cada foto
+  const AUTO_MS = 2000;                       // tiempo que se ve cada foto
   let enVista = false, tocando = false, pausaHasta = 0, pos = 0, finScroll = null;
   const actual = () => Math.round(slides.scrollLeft / Math.max(1, slides.clientWidth));
   function irA(i) {
