@@ -274,13 +274,31 @@ function doPost(e) {
       const titular = nuevas[0][6];
       const acomp = nuevas[1] ? nuevas[1][6] : '';
       const total = nuevas.filter(r => r[6] === 'Sí').length;
-      ss.getSheetByName('Invitados').getRange(inv.fila, 10, 1, 4).setValues([[ahora, titular, acomp, total]]);
+      const hoja = ss.getSheetByName('Invitados');
+      hoja.getRange(inv.fila, 10, 1, 4).setValues([[ahora, titular, acomp, total]]);
+      try { completaNombres_(hoja, inv, nuevas); } catch (e) { /* la respuesta ya quedó guardada */ }
     }
     return json_({ ok: true });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   } finally {
     lock.releaseLock();
+  }
+}
+
+// Copia a Invitados el nombre y apellido que el invitado completó en la invitación, solo donde faltaban:
+// el apellido del invitado (D) y el nombre y apellido del acompañante (E, F) si decía "Acompañante" o estaba vacío.
+// Nunca reemplaza un nombre o apellido que ya estaba escrito.
+function completaNombres_(sh, inv, nuevas) {
+  const d = inv.datos.map(x => String(x).trim());       // A Código … F Apellido acompañante
+  const t = nuevas[0], a = nuevas[1];                     // filas de Confirmaciones: [4] nombre, [5] apellido
+  const sinNombre = s => !s || /^acompa/i.test(s);
+  if (!d[3] && t && t[5]) sh.getRange(inv.fila, 4).setValue(t[5]);
+  if (a && (d[4] !== '' || d[5] !== '')) {               // la invitación es con acompañante
+    const nom = a[4] && !/^acompa/i.test(a[4]) ? a[4] : '';
+    const ponNombre = sinNombre(d[4]) && nom;
+    if (ponNombre) sh.getRange(inv.fila, 5).setValue(nom);
+    if (!d[5] && a[5] && (ponNombre || !sinNombre(d[4]))) sh.getRange(inv.fila, 6).setValue(a[5]);
   }
 }
 
