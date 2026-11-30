@@ -1067,7 +1067,9 @@ img { display: block; max-width: 100%; height: auto; }
   });
 
   /* ===== Invitado personalizado y confirmación por persona ===== */
-  const codigo = (new URLSearchParams(location.search).get('i') || '').trim().toLowerCase().slice(0, 20);
+  // Los códigos son solo letras y números. Se descarta cualquier otro signo, por ejemplo el punto que queda
+  // pegado al link cuando el mensaje de WhatsApp dice "confirmar aquí: https://…/?i=abc12345. Nos haría…".
+  const codigo = (new URLSearchParams(location.search).get('i') || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
   const form = $('rsvp'), send = $('send'), err = $('f-error'), lista = $('personas');
   let pareja = false;                 // true si la invitación es con acompañante
   let cargada = false;                // true cuando llegaron los datos de la invitación (link personal)
