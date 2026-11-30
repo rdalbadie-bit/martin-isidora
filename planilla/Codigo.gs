@@ -156,6 +156,7 @@ function configurar() {
 
   formulasConfirmaciones_(conf);
   armaResumen_(res);
+  avisosAutomaticas_(ss);
 
   colorearCampos();
   ss.setActiveSheet(inv);
@@ -169,7 +170,27 @@ function actualizarPlanilla() {
   formulasInvitados_(ss.getSheetByName('Invitados'));
   formulasConfirmaciones_(ss.getSheetByName('Confirmaciones'));
   armaResumen_(ss.getSheetByName('Resumen'));
+  avisosAutomaticas_(ss);
   return 'Planilla actualizada';
+}
+
+// Columnas que se llenan solas: si alguien escribe ahí a mano, Google avisa antes (se puede seguir igual).
+// Un dato escrito a mano en esas columnas bloquea la fórmula del título y aparece #REF!.
+// Solo es un aviso: no bloquea a nadie ni al programa, así que las respuestas se siguen guardando.
+function avisosAutomaticas_(ss) {
+  const MARCA = 'Se llena sola';
+  const quita = (sh, tipo) => sh.getProtections(tipo).forEach(p => {
+    if (String(p.getDescription()).indexOf(MARCA) === 0) p.remove();
+  });
+  [['Invitados', 'H1:M', 'link personal, botón Enviar y respuestas'],
+   ['Confirmaciones', 'J1:J', 'estado de cada respuesta']].forEach(([nombre, rango, que]) => {
+    const sh = ss.getSheetByName(nombre);
+    quita(sh, SpreadsheetApp.ProtectionType.RANGE);
+    sh.getRange(rango).protect().setDescription(MARCA + ': ' + que + '. No escribir aquí.').setWarningOnly(true);
+  });
+  const res = ss.getSheetByName('Resumen');
+  quita(res, SpreadsheetApp.ProtectionType.SHEET);
+  res.protect().setDescription(MARCA + ': todo el Resumen se calcula solo.').setWarningOnly(true);
 }
 
 // Regla de formato condicional que reemplaza a la anterior con la misma marca (para no duplicarla).
