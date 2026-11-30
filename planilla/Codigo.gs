@@ -158,7 +158,9 @@ function onEdit(e) {
   if (sh.getName() !== 'Invitados' || e.range.getRow() < 2) return;
   const c1 = e.range.getColumn(), c2 = e.range.getLastColumn();
   if (c1 <= 7 && c2 >= 7) arreglaTelefonos_(sh.getRange(e.range.getRow(), 7, e.range.getNumRows(), 1));
-  if (c1 <= 3 && c2 >= 3) codigosFaltantes();
+  // Cualquier cambio en las columnas celestes (B a G) completa los códigos que falten. Si se escribe muy
+  // rápido, Google junta varias ediciones y puede no avisar la del nombre; la siguiente edición lo arregla.
+  if (c1 <= 7 && c2 >= 2) codigosFaltantes();
 }
 
 // Un teléfono escrito como "+56 9 ..." se lee como fórmula: lo dejamos como texto.
