@@ -534,6 +534,9 @@ img { display: block; max-width: 100%; height: auto; }
   text-align: center;
 }
 .gracias:focus { outline: none; }
+.resumen-resp { list-style: none; padding: 10px 0 2px; margin: 2px 0 0; width: 100%; display: grid; gap: 6px; border-top: 1px dotted var(--line); font-size: 1.02rem; }
+.resumen-resp:empty { display: none; }
+.resumen-resp b { font-weight: 500; }
 .link-btn { padding: 4px; border: 0; background: none; color: var(--wine); font: inherit; font-size: .95rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .link-btn:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
 
@@ -842,7 +845,7 @@ img { display: block; max-width: 100%; height: auto; }
       <path d="M60 40 C57 35 50 37 53 43 L60 49 L67 43 C70 37 63 35 60 40 Z" fill="currentColor" fill-opacity=".2"/>
     </svg>
     <h2 class="title" id="vienes">¡Solo faltas tú! ¿Vienes?</h2>
-    <p class="caps">Recuerda completar este formulario.<br>Por favor hazlo antes del 8 de febrero del&nbsp;2027.</p>
+    <p class="caps" id="plazo">Recuerda completar este formulario.<br>Por favor hazlo antes del 8 de febrero del&nbsp;2027.</p>
     <p class="seats" id="seats" hidden></p>
 
     <form class="rsvp" id="rsvp" novalidate>
@@ -860,6 +863,7 @@ img { display: block; max-width: 100%; height: auto; }
     <div class="gracias" id="gracias" tabindex="-1" role="status" hidden>
       <p class="title" id="gracias-titulo">¡Gracias!</p>
       <p id="gracias-texto">Recibimos tu confirmación.</p>
+      <ul class="resumen-resp" id="gracias-resumen"></ul>
       <button type="button" class="link-btn" id="otra">Cambiar mi respuesta</button>
     </div>
 
@@ -1112,8 +1116,37 @@ img { display: block; max-width: 100%; height: auto; }
           : { titulo: 'Tu acompañante', pideNombre: true, ayuda: 'Nombre y apellido de tu acompañante' });
       }
       armaFichas(personas);
+      if (g.respuesta && g.respuesta.personas && g.respuesta.personas.length) muestraPrevia(g.respuesta);
     }
     to.style.visibility = '';
+  }
+
+  // Una respuesta ya guardada: rellena las fichas con ella y muestra "ya respondiste" con la opción de cambiarla.
+  function rellena(resp) {
+    fichas.forEach((f, i) => {
+      const p = resp.personas[i];
+      if (!p) return;
+      const q = s => f.el.querySelector(s);
+      q(p.asiste === 'no' ? '.p-no' : '.p-si').checked = true;
+      const dieta = String(p.dieta || '');
+      if (/^Otro/.test(dieta)) {
+        q('.p-dieta').value = 'Otro';
+        const det = dieta.replace(/^Otro:?\s*/, '');
+        q('.p-otro').value = det === 'sin detalle' ? '' : det;
+      } else if (dieta) {
+        q('.p-dieta').value = dieta;
+      }
+      if (f.datos.pideNombre && p.nombre && p.nombre !== 'Acompañante') {
+        q('.p-nombre').value = [p.nombre, p.apellido].filter(Boolean).join(' ');
+      }
+    });
+    $('f-cancion').value = resp.cancion || '';
+    update();
+  }
+  function muestraPrevia(resp) {
+    rellena(resp);
+    respondida = true;
+    muestraGracias(fichas.map(leeFicha), 'previa', resp.fecha);
   }
 
   function leeFicha(f, i) {
@@ -1158,18 +1191,56 @@ img { display: block; max-width: 100%; height: auto; }
     }
     return null;
   }
-  function muestraGracias(datos) {
+  // modo: 'nueva' (primera respuesta), 'cambio' (respondió de nuevo) o 'previa' (ya había respondido al abrir).
+  function muestraGracias(datos, modo, fecha) {
     const nombres = datos.filter(d => d.nombre !== 'Acompañante').map(d => d.nombre.split(/\s+/)[0]).join(' y ');
     const vienen = datos.some(d => d.asiste === 'si');
-    $('gracias-titulo').textContent = (vienen ? '¡Gracias, ' : 'Gracias por avisarnos, ') + nombres + (vienen ? '!' : '');
-    $('gracias-texto').textContent = (pareja ? 'Recibimos su respuesta. ' : 'Recibimos tu respuesta. ') +
-      (vienen ? '¡Nos vemos el 10 de abril!' : (pareja ? 'Los vamos a echar de menos.' : 'Te vamos a echar de menos.'));
+    if (modo === 'previa') {
+      $('gracias-titulo').textContent = pareja ? 'Ya recibimos su respuesta' : 'Ya recibimos tu respuesta';
+      let dia = '';
+      try { if (fecha) dia = new Date(fecha).toLocaleDateString('es-CL', { day: 'numeric', month: 'long', timeZone: 'America/Santiago' }); } catch (e) { dia = ''; }
+      $('gracias-texto').textContent = dia ? (pareja ? 'Nos respondieron el ' : 'Nos respondiste el ') + dia + '.' : '';
+      $('gracias-texto').hidden = !dia;
+    } else {
+      $('gracias-titulo').textContent = (vienen ? '¡Gracias, ' : 'Gracias por avisarnos, ') + nombres + (vienen ? '!' : '');
+      $('gracias-texto').textContent = (modo === 'cambio' ? 'Actualizamos ' : 'Recibimos ') + (pareja ? 'su respuesta. ' : 'tu respuesta. ') +
+        (vienen ? '¡Nos vemos el 10 de abril!' : (pareja ? 'Los vamos a echar de menos.' : 'Te vamos a echar de menos.'));
+      $('gracias-texto').hidden = false;
+    }
+    // Resumen de lo que respondió cada persona
+    const ul = $('gracias-resumen');
+    ul.textContent = '';
+    const linea = (quien, texto) => {
+      const li = document.createElement('li');
+      const b = document.createElement('b');
+      b.textContent = quien;
+      li.append(b, texto);
+      ul.appendChild(li);
+    };
+    datos.forEach(d => {
+      const quien = d.nombre === 'Acompañante' ? 'Acompañante' : [d.nombre, d.apellido].filter(Boolean).join(' ');
+      if (!quien) return;
+      linea(quien + ': ', d.asiste === 'si' ? 'asiste' + (d.dieta && d.dieta !== 'Ninguna' ? ' · ' + d.dieta : '') : 'no asiste');
+    });
+    const cancion = $('cancion-block').hidden ? '' : $('f-cancion').value.trim();
+    if (cancion) linea('Canción: ', cancion);
+    $('otra').textContent = pareja ? 'Cambiar nuestra respuesta' : 'Cambiar mi respuesta';
+    $('plazo').textContent = (pareja ? 'Pueden cambiar su respuesta' : 'Puedes cambiar tu respuesta') + ' hasta el 8 de febrero del 2027.';
     form.hidden = true;
     $('gracias').hidden = false;
-    $('gracias').focus();
+    if (modo !== 'previa') $('gracias').focus();
   }
 
-  let enviando = false;
+  // Link general (sin código): este celular recuerda la última respuesta enviada.
+  const CLAVE_LOCAL = 'rsvp-' + (codigo || 'general');
+  function guardaLocal(cuerpo) {
+    try { localStorage.setItem(CLAVE_LOCAL, JSON.stringify({ fecha: new Date().toISOString(), cancion: cuerpo.cancion, personas: cuerpo.personas })); } catch (e) { /* sin almacenamiento */ }
+  }
+  function leeLocal() {
+    try { const r = JSON.parse(localStorage.getItem(CLAVE_LOCAL) || 'null'); return r && r.personas && r.personas.length ? r : null; } catch (e) { return null; }
+  }
+
+  let enviando = false, respondida = false;
   form.addEventListener('input', () => { update(); limpiaError(); });
   form.addEventListener('change', () => { update(); limpiaError(); });
   form.addEventListener('submit', e => {
@@ -1195,7 +1266,12 @@ img { display: block; max-width: 100%; height: auto; }
     };
     fetch(CONFIG.api, { method: 'POST', body: JSON.stringify(cuerpo) })
       .then(r => r.json())
-      .then(j => { if (!j || !j.ok) throw new Error((j && j.error) || 'sin respuesta'); muestraGracias(datos); })
+      .then(j => {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'sin respuesta');
+        guardaLocal(cuerpo);
+        muestraGracias(datos, respondida ? 'cambio' : 'nueva');
+        respondida = true;
+      })
       .catch(() => {
         err.textContent = 'No pudimos guardar tu respuesta. Revisa tu conexión e inténtalo de nuevo.';
         err.hidden = false;
@@ -1211,6 +1287,7 @@ img { display: block; max-width: 100%; height: auto; }
 
   // Sin código (link general): una sola persona que escribe su nombre.
   armaFichas([{ titulo: '', pideNombre: true }]);
+  if (!codigo) { const r = leeLocal(); if (r) muestraPrevia(r); }
   if (codigo && CONFIG.api) {
     $('env-to').style.visibility = 'hidden';
     const ctrl = window.AbortController ? new AbortController() : null;

@@ -11,7 +11,7 @@
  *  - Resumen: totales, alimentación y canciones.
  *
  * La invitación usa esta planilla como "aplicación web":
- *  - doGet(?id=código)  -> quién invita, nombre del invitado y del acompañante.
+ *  - doGet(?id=código)  -> quién invita, nombre del invitado y del acompañante, y su respuesta si ya respondió.
  *  - doPost(respuesta)  -> guarda la confirmación de cada persona.
  */
 
@@ -211,11 +211,31 @@ function doGet(e) {
         de: d[1],
         nombre: d[2],
         apellido: d[3],
-        acompanante: conAcompanante ? { nombre: sinNombre ? '' : d[4], apellido: sinNombre ? '' : d[5] } : null
+        acompanante: conAcompanante ? { nombre: sinNombre ? '' : d[4], apellido: sinNombre ? '' : d[5] } : null,
+        respuesta: respuestaPrevia_(id)
       };
     }
   }
   return json_(out);
+}
+
+// Respuesta ya guardada para este código (para mostrarla como respondida y poder cambiarla), o null.
+function respuestaPrevia_(codigo) {
+  const conf = SpreadsheetApp.getActive().getSheetByName('Confirmaciones');
+  const m = conf.getLastRow() - 1;
+  if (m < 1) return null;
+  const filas = conf.getRange(2, 1, m, H_CONF.length).getValues()
+    .filter(r => String(r[1]).trim().toLowerCase() === codigo);
+  if (!filas.length) return null;
+  filas.sort((a, b) => (a[3] === 'Invitado' ? 0 : 1) - (b[3] === 'Invitado' ? 0 : 1));
+  return {
+    fecha: filas[0][0] instanceof Date ? filas[0][0].toISOString() : '',
+    cancion: String(filas[0][8] || ''),
+    personas: filas.map(r => ({
+      tipo: String(r[3]), nombre: String(r[4]), apellido: String(r[5]),
+      asiste: String(r[6]) === 'No' ? 'no' : 'si', dieta: String(r[7])
+    }))
+  };
 }
 
 function doPost(e) {
