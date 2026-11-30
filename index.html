@@ -130,18 +130,6 @@ img { display: block; max-width: 100%; height: auto; }
 .caps { text-wrap: balance; font-size: .82rem; letter-spacing: .16em; text-transform: uppercase; line-height: 1.7; color: var(--ink-soft); }
 .art { display: block; color: var(--wine); overflow: visible; }
 
-/* Aviso de vista previa */
-.proto {
-  padding: 9px 16px;
-  padding-top: calc(9px + env(safe-area-inset-top, 0px));
-  background: var(--wine-deep);
-  color: var(--on-wine);
-  font-size: .82rem;
-  line-height: 1.4;
-  text-align: center;
-}
-.proto b { font-weight: 500; letter-spacing: .12em; text-transform: uppercase; font-size: .7rem; margin-right: 6px; }
-
 /* Botones píldora */
 .pill {
   display: inline-flex;
@@ -476,13 +464,15 @@ img { display: block; max-width: 100%; height: auto; }
 .faq details[open] summary { background: var(--on-wine); color: var(--wine); }
 .ans { padding: 16px 18px 18px; background: var(--white); color: var(--ink); text-align: left; display: grid; gap: 10px; font-size: 1.05rem; }
 .ans strong { font-weight: 500; }
-.bank { margin: 4px 0 0; display: grid; gap: 6px; font-size: 1rem; }
-.bank div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; border-bottom: 1px dotted var(--line); padding-bottom: 5px; }
-.bank dt { font-size: .74rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); padding-top: .25em; }
-.bank dd { margin: 0; overflow-wrap: anywhere; }
-.copy-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.copy-row .pill { min-height: 40px; padding: 8px 20px; font-size: .95rem; }
-.copied { font-style: italic; color: var(--olive-dark); }
+.regalo { display: grid; gap: 4px; margin-top: 2px; padding: 12px 14px 8px; border: 1px dashed var(--line); text-align: center; }
+.regalo small { font-size: .74rem; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+.regalo-fila { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 16px; }
+.regalo b { font-weight: 500; font-size: 1.7rem; letter-spacing: .12em; }
+.regalo .pill { min-height: 38px; padding: 6px 18px; font-size: .95rem; }
+.pill-line { background: transparent; color: var(--olive-dark); box-shadow: inset 0 0 0 1.5px var(--olive); }
+.pill-line:hover { background: var(--olive); color: var(--white); }
+.ans > .pill { justify-self: center; margin-top: 4px; }
+.copied { font-size: .95rem; font-style: italic; color: var(--olive-dark); }
 
 /* ---------- Plana 5: confirmación ---------- */
 .p5 { display: flex; flex-direction: column; align-items: center; gap: 16px; }
@@ -695,7 +685,6 @@ img { display: block; max-width: 100%; height: auto; }
 </div>
 
 <div class="app">
-  <p class="proto"><b>Vista previa</b>Los datos bancarios son de ejemplo.</p>
 
   <!-- Plana 1 -->
   <section class="plana cover paper" aria-labelledby="titulo">
@@ -820,28 +809,25 @@ img { display: block; max-width: 100%; height: auto; }
       <details name="faq">
         <summary>¿Cómo me visto?</summary>
         <div class="ans">
-          <p><strong>Formal.</strong> Te pedimos reservar el blanco para la novia.</p>
-          <p>Las noches de abril en Pirque son frías: trae algo para abrigarte.</p>
+          <p><strong>Formal.</strong> Para mujeres, sugerimos vestido largo. Te pedimos reservar el blanco para la novia.</p>
         </div>
       </details>
       <details name="faq">
         <summary>¿Qué les regalo?</summary>
         <div class="ans">
-          <p>Lo más importante es que nos acompañes. Si además quieres hacernos un regalo, te dejamos nuestros datos para transferencia:</p>
-          <dl class="bank" id="bank">
-            <div><dt>Titular</dt><dd>Isidora Ejemplo</dd></div>
-            <div><dt>Banco</dt><dd>Banco Ejemplo</dd></div>
-            <div><dt>Tipo de cuenta</dt><dd>Cuenta corriente</dd></div>
-            <div><dt>N° de cuenta</dt><dd>00 123 45678 9</dd></div>
-            <div><dt>Correo</dt><dd>novios@example.com</dd></div>
-          </dl>
-          <div class="copy-row"><button type="button" class="pill" id="copy">Copiar datos</button><span class="copied" id="copied" role="status" aria-live="polite"></span></div>
+          <p>Lo más importante es que nos acompañes. Si además quieres hacernos un regalo, te dejamos nuestro código de novios Paris:</p>
+          <div class="regalo">
+            <small>Código de novios Paris</small>
+            <div class="regalo-fila"><b id="codigo-regalo">4924983</b><button type="button" class="pill pill-line" id="copy">Copiar</button></div>
+            <span class="copied" id="copied" role="status" aria-live="polite"></span>
+          </div>
+          <a class="pill" href="https://club.noviosparis.cl/home/couple-catalog/4924983" target="_blank" rel="noopener">Ver lista de regalos</a>
         </div>
       </details>
       <details name="faq">
         <summary>¿Es todo en el mismo lugar?</summary>
         <div class="ans">
-          <p><strong>Sí.</strong> La ceremonia y la celebración son en Parque Lo Arcaya, Av. Hernán Prieto 4829, Pirque.</p>
+          <p><strong>Sí.</strong> La ceremonia y la celebración son en Parque Lo Arcaya, por lo que no tendrás que desplazarte entre la ceremonia y la celebración.</p>
         </div>
       </details>
     </div>
@@ -1055,18 +1041,17 @@ img { display: block; max-width: 100%; height: auto; }
     if (d.open) faqs.forEach(o => { if (o !== d) o.open = false; });
   }));
   $('copy').addEventListener('click', () => {
-    const text = Array.from(document.querySelectorAll('#bank > div'))
-      .map(r => r.querySelector('dt').textContent + ': ' + r.querySelector('dd').textContent).join('\n');
+    const text = $('codigo-regalo').textContent.trim();
     const say = m => { $('copied').textContent = m; };
     const fallback = () => {
       const range = document.createRange();
-      range.selectNodeContents($('bank'));
+      range.selectNodeContents($('codigo-regalo'));
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
-      say('Datos seleccionados: mantén presionado para copiarlos.');
+      say('Código seleccionado: mantén presionado para copiarlo.');
     };
-    try { navigator.clipboard.writeText(text).then(() => say('Copiado'), fallback); } catch (e) { fallback(); }
+    try { navigator.clipboard.writeText(text).then(() => say('Código copiado'), fallback); } catch (e) { fallback(); }
   });
 
   /* ===== Invitado personalizado y confirmación por persona ===== */
