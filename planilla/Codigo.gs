@@ -51,7 +51,8 @@ function borrarRespuestasHuerfanas() {
   const resp = ui.alert('Borrar respuestas de invitaciones borradas',
     (antes.length === 1 ? 'Esta respuesta es de una invitación que' : 'Estas ' + antes.length + ' respuestas son de invitaciones que') +
     ' ya no está' + (antes.length === 1 ? '' : 'n') + ' en Invitados:\n\n' + lista +
-    '\n\n¿Borrarlas? Si fue un error, se recuperan en Archivo → Historial de versiones.', ui.ButtonSet.YES_NO);
+    '\n\n' + (antes.length === 1 ? '¿Borrarla? Si fue un error, se recupera' : '¿Borrarlas? Si fue un error, se recuperan') +
+    ' en Archivo → Historial de versiones.', ui.ButtonSet.YES_NO);
   if (resp !== ui.Button.YES) return;
   const lock = LockService.getScriptLock();             // el mismo candado que usa doPost al guardar
   if (!lock.tryLock(15000)) { ui.alert('Se está guardando una confirmación. Intenta de nuevo en un momento.'); return; }
