@@ -1090,6 +1090,7 @@ img { display: block; max-width: 100%; height: auto; }
       q('.p-ape').value = p.apellido || '';
       q('.p-nom').setAttribute('aria-label', 'Nombre' + suyo);
       q('.p-ape').setAttribute('aria-label', 'Apellido' + suyo);
+      if (p.pideNombre) { q('.p-nom').setAttribute('aria-required', 'true'); q('.p-ape').setAttribute('aria-required', 'true'); }
       if (i > 0) q('.p-nom').autocomplete = q('.p-ape').autocomplete = 'off';
       q('.p-si').name = q('.p-no').name = 'asiste-' + i;
       q('.p-dieta').setAttribute('aria-label', 'Alergia o restricción alimentaria');
@@ -1185,11 +1186,12 @@ img { display: block; max-width: 100%; height: auto; }
   }
   function update() {
     let alguien = false;
-    fichas.forEach(f => {
+    fichas.forEach((f, i) => {
       const q = s => f.el.querySelector(s);
       const va = !q('.p-no').checked;
       if (va) alguien = true;
       q('.p-detalle').hidden = !va;
+      if (f.datos.pideNombre && i > 0) q('.p-nombres').hidden = !va;   // nombre del acompañante: solo si va
       q('.p-otro').hidden = q('.p-dieta').value !== 'Otro';
       q('.p-dieta').classList.toggle('empty', !q('.p-dieta').value);
     });
@@ -1203,8 +1205,9 @@ img { display: block; max-width: 100%; height: auto; }
     for (let i = 0; i < fichas.length; i++) {
       const f = fichas[i], d = datos[i], q = s => f.el.querySelector(s);
       const quien = fichas.length < 2 ? '' : (f.datos.pideNombre ? ' de tu acompañante' : ' de ' + f.datos.titulo);
-      // Nombre y apellido obligatorios si la persona va (y siempre en el link general, para saber quién responde)
-      if (f.datos.pideNombre && (d.asiste === 'si' || (i === 0 && !codigo))) {
+      // Si a la planilla le falta el nombre o el apellido, son obligatorios: siempre para el invitado,
+      // y para el acompañante cuando asiste (si no va, sus campos ni se muestran).
+      if (f.datos.pideNombre && (i === 0 || d.asiste === 'si')) {
         if (!d.nom) return [q('.p-nom'), i > 0 ? 'Escribe el nombre de tu acompañante.' : 'Escribe tu nombre.'];
         if (!d.ape) return [q('.p-ape'), i > 0 ? 'Escribe el apellido de tu acompañante.' : 'Escribe tu apellido.'];
       }
