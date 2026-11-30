@@ -515,6 +515,8 @@ img { display: block; max-width: 100%; height: auto; }
 .persona { display: grid; gap: 12px; padding: 16px 14px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 253, 250, .5); }
 .persona-nombre { font-family: var(--font-hand); font-size: 1.75rem; line-height: 1.15; text-align: center; color: var(--wine); }
 .persona .yn { margin: 0; }
+.p-nombres { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.p-ayuda { grid-column: 1 / -1; margin-top: -4px; font-size: .95rem; font-style: italic; color: var(--ink-soft); text-align: center; }
 .p-detalle { display: grid; gap: 12px; }
 .form-error { color: var(--wine); font-style: italic; text-align: center; }
 .rsvp .pill { justify-self: center; min-width: 180px; margin-top: 8px; }
@@ -872,7 +874,11 @@ img { display: block; max-width: 100%; height: auto; }
     <template id="tpl-persona">
       <div class="persona" role="group">
         <p class="persona-nombre"></p>
-        <input type="text" class="p-nombre" autocomplete="name">
+        <div class="p-nombres">
+          <p class="p-ayuda"></p>
+          <input type="text" class="p-nom" placeholder="Nombre" autocomplete="given-name">
+          <input type="text" class="p-ape" placeholder="Apellido" autocomplete="family-name">
+        </div>
         <div class="yn">
           <label><input type="radio" class="p-si" value="si" checked> Sí</label>
           <label><input type="radio" class="p-no" value="no"> No</label>
@@ -1070,14 +1076,21 @@ img { display: block; max-width: 100%; height: auto; }
     fichas = personas.map((p, i) => {
       const el = $('tpl-persona').content.firstElementChild.cloneNode(true);
       const q = s => el.querySelector(s);
-      const titulo = q('.persona-nombre'), nombre = q('.p-nombre');
+      const titulo = q('.persona-nombre');
       titulo.textContent = p.titulo;
       titulo.hidden = !p.titulo;
       titulo.id = 'persona-' + i;
       if (p.titulo) el.setAttribute('aria-labelledby', titulo.id);
-      nombre.hidden = !p.pideNombre;
-      nombre.placeholder = p.ayuda || 'Nombre completo';
-      nombre.setAttribute('aria-label', p.ayuda || 'Nombre completo');
+      // Nombre y apellido: se piden cuando falta alguno (acompañante sin nombre, o solo el nombre en la planilla)
+      q('.p-nombres').hidden = !p.pideNombre;
+      q('.p-ayuda').textContent = p.ayuda || '';
+      q('.p-ayuda').hidden = !p.ayuda;
+      const suyo = i > 0 ? ' de tu acompañante' : '';
+      q('.p-nom').value = p.nombre || '';
+      q('.p-ape').value = p.apellido || '';
+      q('.p-nom').setAttribute('aria-label', 'Nombre' + suyo);
+      q('.p-ape').setAttribute('aria-label', 'Apellido' + suyo);
+      if (i > 0) q('.p-nom').autocomplete = q('.p-ape').autocomplete = 'off';
       q('.p-si').name = q('.p-no').name = 'asiste-' + i;
       q('.p-dieta').setAttribute('aria-label', 'Alergia o restricción alimentaria');
       q('.p-otro').setAttribute('aria-label', '¿Cuál alergia o restricción?');
@@ -1110,11 +1123,14 @@ img { display: block; max-width: 100%; height: auto; }
       $('seats').hidden = false;
       if (pareja) $('vienes').textContent = '¡Solo faltan ustedes! ¿Vienen?';
 
-      const personas = [{ titulo: titular, nombre: g.nombre, apellido: g.apellido, pideNombre: false }];
+      const falta = s => !String(s || '').trim();
+      const personas = [{ titulo: titular, nombre: g.nombre, apellido: g.apellido,
+        pideNombre: falta(g.apellido), ayuda: 'Completa tu nombre y apellido' }];
       if (pareja) {
+        const a = g.acompanante;
         personas.push(acomp
-          ? { titulo: acomp, nombre: g.acompanante.nombre, apellido: g.acompanante.apellido, pideNombre: false }
-          : { titulo: 'Tu acompañante', pideNombre: true, ayuda: 'Nombre y apellido de tu acompañante' });
+          ? { titulo: acomp, nombre: a.nombre, apellido: a.apellido, pideNombre: falta(a.apellido), ayuda: 'Completa el nombre y apellido de tu acompañante' }
+          : { titulo: 'Tu acompañante', nombre: '', apellido: '', pideNombre: true, ayuda: 'Nombre y apellido de tu acompañante' });
       }
       armaFichas(personas);
       if (g.respuesta && g.respuesta.personas && g.respuesta.personas.length) muestraPrevia(g.respuesta);
@@ -1138,7 +1154,10 @@ img { display: block; max-width: 100%; height: auto; }
         q('.p-dieta').value = dieta;
       }
       if (f.datos.pideNombre && p.nombre && p.nombre !== 'Acompañante') {
-        q('.p-nombre').value = [p.nombre, p.apellido].filter(Boolean).join(' ');
+        let nom = String(p.nombre).trim(), ape = String(p.apellido || '').trim();
+        if (!ape && /\s/.test(nom)) { ape = nom.split(/\s+/).pop(); nom = nom.slice(0, nom.length - ape.length).trim(); }  // respuestas antiguas: todo en "nombre"
+        q('.p-nom').value = nom;
+        q('.p-ape').value = ape;
       }
     });
     $('f-cancion').value = resp.cancion || '';
@@ -1154,11 +1173,12 @@ img { display: block; max-width: 100%; height: auto; }
     const q = s => f.el.querySelector(s);
     const asiste = q('.p-no').checked ? 'no' : 'si';
     const dieta = q('.p-dieta').value;
-    const escrito = q('.p-nombre').value.trim();
+    const nom = q('.p-nom').value.trim(), ape = q('.p-ape').value.trim();
+    const pide = f.datos.pideNombre;
     return {
-      nombre: f.datos.pideNombre ? (escrito || (i > 0 ? 'Acompañante' : '')) : f.datos.nombre,
-      apellido: f.datos.pideNombre ? '' : (f.datos.apellido || ''),
-      escrito,
+      nombre: pide ? (nom || f.datos.nombre || (i > 0 ? 'Acompañante' : '')) : f.datos.nombre,
+      apellido: pide ? ape : (f.datos.apellido || ''),
+      nom, ape,
       asiste,
       dieta: asiste !== 'si' ? '' : (dieta === 'Otro' ? 'Otro: ' + (q('.p-otro').value.trim() || 'sin detalle') : dieta)
     };
@@ -1183,8 +1203,10 @@ img { display: block; max-width: 100%; height: auto; }
     for (let i = 0; i < fichas.length; i++) {
       const f = fichas[i], d = datos[i], q = s => f.el.querySelector(s);
       const quien = fichas.length < 2 ? '' : (f.datos.pideNombre ? ' de tu acompañante' : ' de ' + f.datos.titulo);
-      if (f.datos.pideNombre && !d.escrito && (i === 0 || d.asiste === 'si')) {
-        return [q('.p-nombre'), i > 0 ? 'Escribe el nombre de tu acompañante.' : 'Escribe tu nombre completo para que sepamos quién responde.'];
+      // Nombre y apellido obligatorios si la persona va (y siempre en el link general, para saber quién responde)
+      if (f.datos.pideNombre && (d.asiste === 'si' || (i === 0 && !codigo))) {
+        if (!d.nom) return [q('.p-nom'), i > 0 ? 'Escribe el nombre de tu acompañante.' : 'Escribe tu nombre.'];
+        if (!d.ape) return [q('.p-ape'), i > 0 ? 'Escribe el apellido de tu acompañante.' : 'Escribe tu apellido.'];
       }
       if (d.asiste === 'si' && !d.dieta) {
         return [q('.p-dieta'), 'Elige la alimentación' + quien + '. Si no hay ninguna restricción, elige "Ninguna".'];
