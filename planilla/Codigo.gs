@@ -35,7 +35,60 @@ const MSJ_SIN_NOMBRE = '¡Hola, {nombre} y acompañante! ¡Nos casamos! {novio} 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Invitación')
     .addItem('Crear códigos que falten', 'codigosFaltantes')
+    .addSeparator()
+    .addItem('Borrar respuestas de invitaciones borradas', 'borrarRespuestasHuerfanas')
     .addToUi();
+}
+
+// Borra de Confirmaciones las respuestas cuyo código ya no está en Invitados (las que dicen "Invitación borrada").
+// Primero muestra cuáles son y pide confirmar. Las respuestas del link general no se tocan.
+function borrarRespuestasHuerfanas() {
+  const ui = SpreadsheetApp.getUi();
+  const antes = respuestasHuerfanas_();
+  if (!antes.length) { ui.alert('No hay respuestas de invitaciones borradas.'); return; }
+  const nombres = antes.map(h => '• ' + h.nombre + ' (' + h.codigo + ')');
+  const lista = nombres.slice(0, 15).join('\n') + (nombres.length > 15 ? '\n… y ' + (nombres.length - 15) + ' más' : '');
+  const resp = ui.alert('Borrar respuestas de invitaciones borradas',
+    (antes.length === 1 ? 'Esta respuesta es de una invitación que' : 'Estas ' + antes.length + ' respuestas son de invitaciones que') +
+    ' ya no está' + (antes.length === 1 ? '' : 'n') + ' en Invitados:\n\n' + lista +
+    '\n\n¿Borrarlas? Si fue un error, se recuperan en Archivo → Historial de versiones.', ui.ButtonSet.YES_NO);
+  if (resp !== ui.Button.YES) return;
+  const lock = LockService.getScriptLock();             // el mismo candado que usa doPost al guardar
+  if (!lock.tryLock(15000)) { ui.alert('Se está guardando una confirmación. Intenta de nuevo en un momento.'); return; }
+  let n = 0;
+  try {
+    // Se vuelve a revisar con el candado puesto: solo se borra lo que se mostró y sigue sin invitación.
+    const mostrados = new Set(antes.map(h => h.codigo));
+    const filas = respuestasHuerfanas_().filter(h => mostrados.has(h.codigo)).map(h => h.fila);
+    const conf = SpreadsheetApp.getActive().getSheetByName('Confirmaciones');
+    if (filas.length && conf.getMaxRows() - 1 <= filas.length) conf.insertRowsAfter(conf.getMaxRows(), 10);
+    for (let k = filas.length - 1; k >= 0;) {            // de abajo hacia arriba, juntando filas seguidas
+      let j = k;
+      while (j > 0 && filas[j - 1] === filas[j] - 1) j--;
+      conf.deleteRows(filas[j], k - j + 1);
+      n += k - j + 1;
+      k = j - 1;
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  ui.alert(n === 1 ? 'Listo: se borró 1 respuesta.' : 'Listo: se borraron ' + n + ' respuestas.');
+}
+
+// Respuestas de Confirmaciones cuyo código no está en Invitados (la misma regla de la columna "Estado").
+function respuestasHuerfanas_() {
+  const ss = SpreadsheetApp.getActive();
+  const inv = ss.getSheetByName('Invitados'), conf = ss.getSheetByName('Confirmaciones');
+  const ni = inv.getLastRow() - 1, nc = conf.getLastRow() - 1;
+  if (nc < 1) return [];
+  const codigos = new Set(ni > 0 ? inv.getRange(2, 1, ni, 1).getValues().map(r => normaliza_(r[0])).filter(String) : []);
+  const out = [];
+  conf.getRange(2, 1, nc, 6).getValues().forEach((r, i) => {
+    const c = normaliza_(r[1]);
+    if (String(r[0]).trim() === '' || !c || c.indexOf('general-') === 0 || codigos.has(c)) return;
+    out.push({ fila: i + 2, codigo: c, nombre: (String(r[4]).trim() + ' ' + String(r[5]).trim()).trim() || '(sin nombre)' });
+  });
+  return out;
 }
 
 /* ---------- Armar la planilla ---------- */
@@ -159,7 +212,7 @@ function formulasConfirmaciones_(conf) {
   conf.getRange('J1').setFormula('={"Estado"; ARRAYFORMULA(IF(A2:A="",, IF((B2:B="")+(LEFT(B2:B,8)="general-"), "Vigente", ' +
     'IF(COUNTIF(Invitados!A2:A, B2:B), "Vigente", "Invitación borrada"))))}');
   conf.getRange('J1').setNote('"Invitación borrada" = el código ya no está en Invitados (se borró o se cambió esa fila). ' +
-    'Esa respuesta no se cuenta en Resumen y se puede borrar.');
+    'Esa respuesta no se cuenta en Resumen. Para borrarlas todas: menú Invitación → Borrar respuestas de invitaciones borradas.');
   conf.getRange('A2:A').setNumberFormat('dd-mm-yyyy hh:mm');
   [130, 70, 100, 100, 130, 130, 60, 160, 240, 130].forEach((w, i) => conf.setColumnWidth(i + 1, w));
   conf.getRange('A1:J1').setBackground('#7B7D58').setFontColor('#ffffff').setFontWeight('bold');
