@@ -81,13 +81,7 @@ function configurar() {
   }
 
   // Invitados: link personal y botón de WhatsApp
-  inv.getRange('H1').setFormula('={"Link personal"; ARRAYFORMULA(IF(C2:C="",, "' + LINK_BASE + '"&A2:A))}');
-  const tel = 'REGEXREPLACE(TO_TEXT(G2:G),"[^0-9]","")';
-  const texto = 'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(' +
-    'IF(E2:E="",Mensaje!$B$1,IF(REGEXMATCH(LOWER(E2:E),"^acompa"),Mensaje!$B$3,Mensaje!$B$2)),' +
-    '"{nombre}",C2:C),"{acompañante}",E2:E),"{novio}",IF(B2:B="Isidora","Martín","Isidora")),"{link}",H2:H)';
-  inv.getRange('I1').setFormula('={"Enviar por WhatsApp"; ARRAYFORMULA(IF((C2:C="")+(G2:G=""),, IF(B2:B="", "Falta: Invitado de", ' +
-    'HYPERLINK("https://wa.me/"&IF(LEN(' + tel + ')=9,"56","")&' + tel + '&"?text="&ENCODEURL(' + texto + '),"Enviar"))))}');
+  formulasInvitados_(inv);
   inv.getRange('B2:B').setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList(['Isidora', 'Martín'], true).setAllowInvalid(false).build());
   inv.getRange('G2:G').setNumberFormat('@');
@@ -96,7 +90,6 @@ function configurar() {
   inv.getRange('A1:M1').setBackground('#6F1D2B').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
   inv.getRange('B1').setNote('Elige Isidora o Martín: cambia quién firma el mensaje.');
   inv.getRange('E1').setNote('Vacío = invitado solo. Si no sabes el nombre, escribe "Acompañante".');
-  inv.getRange('G1').setNote('Con código de país, ej.: +56 9 1234 5678. Si pones solo 9 dígitos, se agrega el 56.');
 
   if (inv.getLastRow() < 2) {
     inv.getRange('B2:G4').setValues([
@@ -107,14 +100,77 @@ function configurar() {
     codigosFaltantes();
   }
 
-  // Confirmaciones
-  conf.getRange('A2:A').setNumberFormat('dd-mm-yyyy hh:mm');
-  [130, 70, 100, 100, 130, 130, 60, 160, 240].forEach((w, i) => conf.setColumnWidth(i + 1, w));
-  conf.getRange('A1:I1').setBackground('#7B7D58').setFontColor('#ffffff').setFontWeight('bold');
+  formulasConfirmaciones_(conf);
+  armaResumen_(res);
 
-  // Resumen
+  colorearCampos();
+  ss.setActiveSheet(inv);
+  return 'Planilla lista';
+}
+
+// Aplica las fórmulas, formatos y el Resumen actuales SIN tocar los datos. Se ejecuta una vez desde el editor
+// cuando cambia el programa (configurar() hace lo mismo al armar la planilla).
+function actualizarPlanilla() {
+  const ss = SpreadsheetApp.getActive();
+  formulasInvitados_(ss.getSheetByName('Invitados'));
+  formulasConfirmaciones_(ss.getSheetByName('Confirmaciones'));
+  armaResumen_(ss.getSheetByName('Resumen'));
+  return 'Planilla actualizada';
+}
+
+// Regla de formato condicional que reemplaza a la anterior con la misma marca (para no duplicarla).
+function reglaFormato_(sh, marca, formula, rango, fondo, letra) {
+  const reglas = sh.getConditionalFormatRules().filter(r => {
+    const c = r.getBooleanCondition();
+    return !(c && String(c.getCriteriaValues()[0] || '').indexOf(marca) >= 0);
+  });
+  let b = SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula).setBackground(fondo).setRanges([rango]);
+  if (letra) b = b.setFontColor(letra);
+  reglas.push(b.build());
+  sh.setConditionalFormatRules(reglas);
+}
+
+// Invitados: link personal (H) y botón "Enviar" (I). "Enviar" aparece solo con código y un teléfono que calce:
+// celular chileno (9 dígitos que empiezan con 9, o 56 9 + 8 dígitos) o un número extranjero con su código de país
+// (10 a 15 dígitos que no empiezan con 56). Si no calza, dice "Revisar teléfono" y la celda G se pinta.
+function formulasInvitados_(inv) {
+  inv.getRange('H1').setFormula('={"Link personal"; ARRAYFORMULA(IF((C2:C="")+(A2:A=""),, "' + LINK_BASE + '"&A2:A))}');
+  const t = 'REGEXREPLACE(TO_TEXT(G2:G),"[^0-9]","")', L = 'LEN(' + t + ')';
+  const calza = '((' + L + '=9)*(LEFT(' + t + ',1)="9")+(' + L + '=11)*(LEFT(' + t + ',3)="569")' +
+    '+(LEFT(' + t + ',2)<>"56")*(' + L + '>=10)*(' + L + '<=15)*(1-(' + L + '=10)*(LEFT(' + t + ',1)="9")))';
+  const texto = 'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(' +
+    'IF(E2:E="",Mensaje!$B$1,IF(REGEXMATCH(LOWER(E2:E),"^acompa"),Mensaje!$B$3,Mensaje!$B$2)),' +
+    '"{nombre}",C2:C),"{acompañante}",E2:E),"{novio}",IF(B2:B="Isidora","Martín","Isidora")),"{link}",H2:H)';
+  inv.getRange('I1').setFormula('={"Enviar por WhatsApp"; ARRAYFORMULA(IF((C2:C="")+(G2:G=""),, IF(B2:B="", "Falta: Invitado de", ' +
+    'IF(A2:A="", "Falta el código", IF(' + calza + '=0, "Revisar teléfono", ' +
+    'HYPERLINK("https://wa.me/"&IF(' + L + '=9,"56","")&' + t + '&"?text="&ENCODEURL(' + texto + '),"Enviar"))))))}');
+  inv.getRange('G1').setNote('Celular chileno: 9 1234 5678 o +56 9 1234 5678. Extranjero: con su código de país ' +
+    '(ej.: +54 9 11 1234 5678). Si el número no calza, en vez de "Enviar" aparece "Revisar teléfono" y la celda se pinta.');
+  const t1 = 'REGEXREPLACE(TO_TEXT($G2),"[^0-9]","")', L1 = 'LEN(' + t1 + ')';
+  reglaFormato_(inv, 'TO_TEXT($G2)',
+    '=AND($G2<>"",NOT(OR(AND(' + L1 + '=9,LEFT(' + t1 + ',1)="9"),AND(' + L1 + '=11,LEFT(' + t1 + ',3)="569"),' +
+    'AND(LEFT(' + t1 + ',2)<>"56",' + L1 + '>=10,' + L1 + '<=15,NOT(AND(' + L1 + '=10,LEFT(' + t1 + ',1)="9"))))))',
+    inv.getRange('G2:G'), '#F8D7DA', '#8A1C2B');
+}
+
+// Confirmaciones: columna J "Estado". Si el código ya no está en Invitados (se borró o se cambió esa fila),
+// dice "Invitación borrada", la fila se pinta y el Resumen no la cuenta.
+function formulasConfirmaciones_(conf) {
+  conf.getRange('J1').setFormula('={"Estado"; ARRAYFORMULA(IF(A2:A="",, IF((B2:B="")+(LEFT(B2:B,8)="general-"), "Vigente", ' +
+    'IF(COUNTIF(Invitados!A2:A, B2:B), "Vigente", "Invitación borrada"))))}');
+  conf.getRange('J1').setNote('"Invitación borrada" = el código ya no está en Invitados (se borró o se cambió esa fila). ' +
+    'Esa respuesta no se cuenta en Resumen y se puede borrar.');
+  conf.getRange('A2:A').setNumberFormat('dd-mm-yyyy hh:mm');
+  [130, 70, 100, 100, 130, 130, 60, 160, 240, 130].forEach((w, i) => conf.setColumnWidth(i + 1, w));
+  conf.getRange('A1:J1').setBackground('#7B7D58').setFontColor('#ffffff').setFontWeight('bold');
+  reglaFormato_(conf, '$J2="Invitación borrada"', '=$J2="Invitación borrada"', conf.getRange('A2:J'), '#F8D7DA', '#8A1C2B');
+}
+
+// Resumen: totales que cuentan solo las respuestas vigentes (de invitaciones que siguen en la lista).
+function armaResumen_(res) {
   res.clear();
-  const asisten = extra => '=COUNTIFS(Confirmaciones!G2:G,"Sí"' + extra + ')';
+  const vig = ',Confirmaciones!J2:J,"Vigente"';
+  const asisten = extra => '=COUNTIFS(Confirmaciones!G2:G,"Sí"' + vig + extra + ')';
   const dieta = t => asisten(',Confirmaciones!H2:H,"' + t + '"');
   res.getRange('A1:B18').setValues([
     ['Invitaciones', '=COUNTA(Invitados!C2:C)'],
@@ -126,8 +182,8 @@ function configurar() {
     ['Personas que asisten', asisten('')],
     ['… invitadas de Isidora', asisten(',Confirmaciones!C2:C,"Isidora"')],
     ['… invitadas de Martín', asisten(',Confirmaciones!C2:C,"Martín"')],
-    ['Personas que no asisten', '=COUNTIF(Confirmaciones!G2:G,"No")'],
-    ['', ''],
+    ['Personas que no asisten', '=COUNTIFS(Confirmaciones!G2:G,"No"' + vig + ')'],
+    ['Respuestas de invitaciones borradas (no se cuentan)', '=COUNTIF(Confirmaciones!J2:J,"Invitación borrada")'],
     ['Alimentación de quienes asisten', 'Personas'],
     ['Ninguna', dieta('Ninguna')],
     ['Vegetariano', dieta('Vegetariano')],
@@ -138,17 +194,14 @@ function configurar() {
   ]);
   res.getRange('D1:F1').setValues([['Alergias y restricciones (detalle)', '', 'Canciones pedidas']]);
   res.getRange('D2').setFormula('=IFERROR(ARRAYFORMULA(FILTER({Confirmaciones!E2:E&" "&Confirmaciones!F2:F, Confirmaciones!H2:H}, ' +
-    'Confirmaciones!G2:G="Sí", Confirmaciones!H2:H<>"Ninguna", Confirmaciones!H2:H<>"")), "")');
-  res.getRange('F2').setFormula('=IFERROR(FILTER(Confirmaciones!I2:I, Confirmaciones!I2:I<>""), "")');
+    'Confirmaciones!G2:G="Sí", Confirmaciones!H2:H<>"Ninguna", Confirmaciones!H2:H<>"", Confirmaciones!J2:J="Vigente")), "")');
+  res.getRange('F2').setFormula('=IFERROR(FILTER(Confirmaciones!I2:I, Confirmaciones!I2:I<>"", Confirmaciones!J2:J="Vigente"), "")');
   res.getRange('A1:A17').setFontWeight('bold');
   res.getRange('A12:B12').setBackground('#F1EDE4');
   res.getRange('D1:F1').setFontWeight('bold').setBackground('#F1EDE4');
-  res.setColumnWidth(1, 260); res.setColumnWidth(2, 90); res.setColumnWidth(3, 40);
+  res.setColumnWidth(1, 330); res.setColumnWidth(2, 90); res.setColumnWidth(3, 40);
   res.setColumnWidth(4, 200); res.setColumnWidth(5, 220); res.setColumnWidth(6, 260);
-
-  colorearCampos();
-  ss.setActiveSheet(inv);
-  return 'Planilla lista';
+  reglaFormato_(res, '$B$11>0', '=$B$11>0', res.getRange('A11:B11'), '#F8D7DA', '#8A1C2B');
 }
 
 function hoja_(ss, nombre, encabezados) {
