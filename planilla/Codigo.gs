@@ -44,10 +44,16 @@ function configurar() {
   ss.setSpreadsheetTimeZone('America/Santiago');
   ss.setSpreadsheetLocale('en_US');   // las fórmulas de abajo usan comas como separador
 
-  // Si las hojas tienen el formato anterior, se limpian. Con el formato nuevo no se borra nada.
+  // Si las hojas tienen el formato anterior y están vacías, se limpian. Con el formato nuevo no se borra nada.
+  // Si el encabezado no calza pero hay invitados o respuestas, se detiene sin tocar nada.
   const previa = ss.getSheetByName('Invitados');
   const nuevoFormato = previa && previa.getRange('B1').getValue() === 'Invitado de';
   if (!nuevoFormato) {
+    const conDatos = ['Invitados', 'Confirmaciones'].filter(n => { const s = ss.getSheetByName(n); return s && s.getLastRow() > 1; });
+    if (conDatos.length) {
+      throw new Error('configurar(): ' + conDatos.join(' y ') + ' tiene(n) datos y el encabezado de Invitados!B1 no es ' +
+        '"Invitado de". No se borró nada. Revisa los encabezados antes de volver a ejecutar.');
+    }
     ['Invitados', 'Confirmaciones', 'Mensaje'].forEach(n => {
       const s = ss.getSheetByName(n);
       if (s) { s.clear(); s.getRange(1, 1, s.getMaxRows(), s.getMaxColumns()).clearDataValidations().clearNote(); }
@@ -171,55 +177,63 @@ function arreglaTelefonos_(rg) {
   rg.setNumberFormat('@').setValues(f.map((r, i) => [r[0] ? r[0].replace(/^=/, '') : v[i][0]]));
 }
 
+// Pone un código a cada fila con nombre y sin código. Solo escribe celdas vacías de la columna A, así que
+// nunca cambia un código ya creado (aunque dos ediciones rápidas la ejecuten al mismo tiempo).
 function codigosFaltantes() {
-  const sh = SpreadsheetApp.getActive().getSheetByName('Invitados');
-  const n = sh.getLastRow() - 1;
-  if (n < 1) return;
-  const vals = sh.getRange(2, 1, n, 3).getValues();
-  const usados = new Set(vals.map(v => String(v[0])).filter(String));
-  let cambio = false;
-  const out = vals.map(v => {
-    if (String(v[0]).trim() || !String(v[2]).trim()) return [v[0]];
-    let c;
-    do { c = nuevoCodigo_(); } while (usados.has(c));
-    usados.add(c);
-    cambio = true;
-    return [c];
-  });
-  if (cambio) sh.getRange(2, 1, n, 1).setValues(out);
+  let lock = null;
+  try { lock = LockService.getDocumentLock(); if (!lock.tryLock(10000)) lock = null; } catch (e) { lock = null; }
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName('Invitados');
+    const n = sh.getLastRow() - 1;
+    if (n < 1) return;
+    const vals = sh.getRange(2, 1, n, 3).getValues();
+    const usados = new Set(vals.map(v => normaliza_(v[0])).filter(String));
+    vals.forEach((v, i) => {
+      if (String(v[0]).trim() || !String(v[2]).trim()) return;
+      let c;
+      do { c = nuevoCodigo_(); } while (usados.has(c));
+      usados.add(c);
+      sh.getRange(i + 2, 1).setValue(c);
+    });
+  } finally {
+    if (lock) lock.releaseLock();
+  }
 }
 
+// 8 caracteres al azar (azar criptográfico de Utilities.getUuid). Los códigos de 6 ya enviados siguen valiendo.
 function nuevoCodigo_() {
   const a = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const hex = Utilities.getUuid().replace(/-/g, '');
   let s = '';
-  for (let i = 0; i < 6; i++) s += a.charAt(Math.floor(Math.random() * a.length));
+  for (let i = 0; i < 8; i++) s += a.charAt(parseInt(hex.substr(i * 2, 2), 16) % a.length);
   return s;
 }
 
 /* ---------- Aplicación web (la usa la invitación) ---------- */
+const DIETAS = ['Ninguna', 'Vegetariano', 'Vegano', 'Celíaco'];
+const MAX_CUERPO = 4000;             // tamaño máximo de una respuesta, en caracteres
+
 function doGet(e) {
-  const id = String((e && e.parameter && e.parameter.id) || '').trim().toLowerCase();
-  let out = { ok: false };
-  if (id) {
-    const inv = buscaInvitado_(id);
-    if (inv) {
-      const d = inv.datos.map(x => String(x).trim());
-      const conAcompanante = d[4] !== '' || d[5] !== '';
-      const sinNombre = conAcompanante && (d[4] === '' || /^acompa/i.test(d[4]));
-      out = {
-        ok: true,
-        de: d[1],
-        nombre: d[2],
-        apellido: d[3],
-        acompanante: conAcompanante ? { nombre: sinNombre ? '' : d[4], apellido: sinNombre ? '' : d[5] } : null,
-        respuesta: respuestaPrevia_(id)
-      };
-    }
-  }
-  return json_(out);
+  const id = normaliza_(e && e.parameter && e.parameter.id);
+  if (!/^[a-z0-9]{4,20}$/.test(id)) return json_({ ok: false });
+  // Si en 10 minutos llegan muchos códigos que no existen, alguien está probando al azar: se pausa la consulta.
+  if (contador_('get-falla') > 60) return json_({ ok: false, error: 'ocupado' });
+  const inv = buscaInvitado_(id);
+  if (!inv) { suma_('get-falla'); return json_({ ok: false }); }
+  const d = inv.datos.map(x => String(x).trim());
+  const conAcompanante = d[4] !== '' || d[5] !== '';
+  const sinNombre = conAcompanante && (d[4] === '' || /^acompa/i.test(d[4]));
+  return json_({
+    ok: true,
+    de: d[1],
+    nombre: d[2],
+    apellido: d[3],
+    acompanante: conAcompanante ? { nombre: sinNombre ? '' : d[4], apellido: sinNombre ? '' : d[5] } : null,
+    respuesta: respuestaPrevia_(id)
+  });
 }
 
-// Respuesta ya guardada para este código (para mostrarla como respondida y poder cambiarla), o null.
+// Respuesta ya guardada para este código, sin alimentación ni alergias (datos de salud: no viajan por el link).
 function respuestaPrevia_(codigo) {
   const conf = SpreadsheetApp.getActive().getSheetByName('Confirmaciones');
   const m = conf.getLastRow() - 1;
@@ -233,57 +247,129 @@ function respuestaPrevia_(codigo) {
     cancion: String(filas[0][8] || ''),
     personas: filas.map(r => ({
       tipo: String(r[3]), nombre: String(r[4]), apellido: String(r[5]),
-      asiste: String(r[6]) === 'No' ? 'no' : 'si', dieta: String(r[7])
+      asiste: String(r[6]) === 'No' ? 'no' : 'si'
     }))
   };
 }
 
+// Guarda una confirmación. Errores que ve la invitación: datos, plazas, nombre, invitacion, ocupado, interno.
 function doPost(e) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  let lock = null;
   try {
-    const d = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    const personas = (Array.isArray(d.personas) ? d.personas : []).slice(0, 2);
-    if (!personas.length || !String(personas[0].nombre || '').trim()) return json_({ ok: false, error: 'Falta el nombre' });
-
-    const ss = SpreadsheetApp.getActive();
-    const conf = ss.getSheetByName('Confirmaciones');
-    const codigo = limpia_(d.codigo, 20).toLowerCase();
-    const inv = codigo ? buscaInvitado_(codigo) : null;
-    const de = inv ? String(inv.datos[1]) : '';
-    const ahora = new Date();
+    // 1) Revisar el envío antes de tocar la planilla
+    const cuerpo = String((e && e.postData && e.postData.contents) || '');
+    if (!cuerpo || cuerpo.length > MAX_CUERPO) return json_({ ok: false, error: 'datos' });
+    if (suma_('post') > 150) return json_({ ok: false, error: 'ocupado' });
+    let d;
+    try { d = JSON.parse(cuerpo); } catch (x) { return json_({ ok: false, error: 'datos' }); }
+    if (!d || typeof d !== 'object') return json_({ ok: false, error: 'datos' });
+    const codigo = normaliza_(d.codigo);
+    const clave = normaliza_(d.clave);
+    if (codigo && !/^[a-z0-9]{4,20}$/.test(codigo)) return json_({ ok: false, error: 'invitacion' });
+    if (!codigo && !/^[a-z0-9]{12,40}$/.test(clave)) return json_({ ok: false, error: 'datos' });
+    if (!codigo && suma_('post-general') > 30) return json_({ ok: false, error: 'ocupado' });
+    const lista = Array.isArray(d.personas) ? d.personas : [];
+    if (lista.length < 1 || lista.length > 2) return json_({ ok: false, error: 'plazas' });
+    const personas = lista.map(leePersona_);
+    if (personas.some(p => !p)) return json_({ ok: false, error: 'datos' });
     const cancion = limpia_(d.cancion, 150);
 
-    const nuevas = personas.map((p, i) => {
-      const asiste = p.asiste === 'no' ? 'No' : 'Sí';
-      return [ahora, codigo, de, i === 0 ? 'Invitado' : 'Acompañante', limpia_(p.nombre, 80), limpia_(p.apellido, 80),
-        asiste, asiste === 'Sí' ? limpia_(p.dieta, 80) : '', i === 0 ? cancion : ''];
-    });
+    // 2) Escribir con el candado puesto (una respuesta a la vez)
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) { lock = null; return json_({ ok: false, error: 'ocupado' }); }
+    const ss = SpreadsheetApp.getActive();
+    const ahora = new Date();
+    let filas, inv = null;
+    if (codigo) {
+      inv = buscaInvitado_(codigo);
+      if (!inv) return json_({ ok: false, error: 'invitacion' });
+      const r = filasInvitacion_(inv, codigo, personas, cancion, ahora);
+      if (r.error) return json_({ ok: false, error: r.error });
+      filas = r.filas;
+    } else {
+      // Link general: una persona, identificada por la clave al azar que guarda su celular
+      const p = personas[0];
+      if (lista.length !== 1) return json_({ ok: false, error: 'plazas' });
+      if (!p.nombre || !p.apellido) return json_({ ok: false, error: 'nombre' });
+      filas = [[ahora, 'general-' + clave, '', 'Invitado', limpia_(p.nombre, 80), limpia_(p.apellido, 80), p.asiste, p.dieta, cancion]];
+    }
+    guardaFilas_(ss.getSheetByName('Confirmaciones'), filas[0][1], filas);
 
-    // Una nueva respuesta reemplaza a la anterior del mismo link (o de la misma persona sin link).
-    const m = conf.getLastRow() - 1;
-    const previas = m > 0 ? conf.getRange(2, 1, m, H_CONF.length).getValues() : [];
-    const clave = r => (String(r[4]) + ' ' + String(r[5])).toLowerCase();
-    const quedan = previas.filter(r => String(r[0]) !== '' &&
-      (codigo ? String(r[1]) !== codigo : !(String(r[1]) === '' && clave(r) === clave(nuevas[0]))));
-    const todo = quedan.concat(nuevas);
-    if (m > 0) conf.getRange(2, 1, m, H_CONF.length).clearContent();
-    conf.getRange(2, 1, todo.length, H_CONF.length).setValues(todo);
-
+    // 3) Resumen en Invitados. Si falla, la respuesta ya quedó guardada: se anota el error y se responde que sí.
     if (inv) {
-      const titular = nuevas[0][6];
-      const acomp = nuevas[1] ? nuevas[1][6] : '';
-      const total = nuevas.filter(r => r[6] === 'Sí').length;
-      const hoja = ss.getSheetByName('Invitados');
-      hoja.getRange(inv.fila, 10, 1, 4).setValues([[ahora, titular, acomp, total]]);
-      try { completaNombres_(hoja, inv, nuevas); } catch (e) { /* la respuesta ya quedó guardada */ }
+      try {
+        const hoja = ss.getSheetByName('Invitados');
+        const actual = buscaInvitado_(codigo) || inv;
+        hoja.getRange(actual.fila, 10, 1, 4).setValues([[ahora, filas[0][6], filas[1] ? filas[1][6] : '',
+          filas.filter(f => f[6] === 'Sí').length]]);
+        completaNombres_(hoja, actual, filas);
+      } catch (err) {
+        console.error('No se pudo actualizar Invitados para ' + codigo + ': ' + err);
+      }
     }
     return json_({ ok: true });
   } catch (err) {
-    return json_({ ok: false, error: String(err) });
+    console.error('doPost: ' + err);
+    return json_({ ok: false, error: 'interno' });
   } finally {
-    lock.releaseLock();
+    if (lock) lock.releaseLock();
   }
+}
+
+// Una ficha del formulario: asistencia "si"/"no" y alimentación de la lista (u "Otro: …" con detalle).
+function leePersona_(p) {
+  if (!p || typeof p !== 'object') return null;
+  const asiste = p.asiste === 'si' ? 'Sí' : p.asiste === 'no' ? 'No' : null;
+  if (!asiste) return null;
+  let dieta = '';
+  if (asiste === 'Sí') {
+    dieta = String(p.dieta || '').trim();
+    const otro = /^Otro:\s*(\S.*)$/.exec(dieta);
+    if (otro) dieta = limpia_('Otro: ' + otro[1].trim(), 130);
+    else if (DIETAS.indexOf(dieta) < 0) return null;
+  }
+  return { asiste, dieta, nombre: String(p.nombre || '').trim().slice(0, 80), apellido: String(p.apellido || '').trim().slice(0, 80) };
+}
+
+// Filas de Confirmaciones para una invitación con código. Los nombres que ya están en Invitados mandan;
+// del formulario solo se toma lo que falta (apellido, o nombre y apellido de un acompañante sin nombre).
+function filasInvitacion_(inv, codigo, personas, cancion, ahora) {
+  const d = inv.datos.map(x => String(x).trim());
+  const conAcomp = d[4] !== '' || d[5] !== '';
+  if (personas.length !== (conAcomp ? 2 : 1)) return { error: 'plazas' };
+  const de = limpia_(d[1], 20);
+  const t = personas[0];
+  const tApe = d[3] || t.apellido;
+  if (!tApe) return { error: 'nombre' };
+  const filas = [[ahora, codigo, de, 'Invitado', limpia_(d[2], 80), limpia_(tApe, 80), t.asiste, t.dieta, cancion]];
+  if (conAcomp) {
+    const a = personas[1];
+    let nom = !d[4] || /^acompa/i.test(d[4]) ? a.nombre : d[4];
+    if (/^acompa/i.test(nom)) nom = '';
+    const ape = nom ? (d[5] || a.apellido) : '';
+    if (a.asiste === 'Sí' && (!nom || !ape)) return { error: 'nombre' };
+    filas.push([ahora, codigo, de, 'Acompañante', nom ? limpia_(nom, 80) : 'Acompañante', limpia_(ape, 80), a.asiste, a.dieta, '']);
+  }
+  return { filas };
+}
+
+// Reemplaza, en su mismo lugar, las filas de Confirmaciones de esta invitación; agrega o quita las que sobren.
+// No borra ni reescribe el resto de la tabla.
+function guardaFilas_(conf, clave, filas) {
+  const ultima = conf.getLastRow();
+  const claves = ultima > 1 ? conf.getRange(2, 2, ultima - 1, 1).getValues().map(r => normaliza_(r[0])) : [];
+  const previas = [];
+  claves.forEach((c, i) => { if (c === clave) previas.push(i + 2); });
+  let fin = Math.max(ultima, 1);
+  filas.forEach((fila, k) => {
+    let r = previas[k];
+    if (!r) {
+      r = ++fin;
+      if (r > conf.getMaxRows()) conf.insertRowsAfter(conf.getMaxRows(), 50);
+    }
+    conf.getRange(r, 1, 1, fila.length).setValues([fila]);
+  });
+  for (let k = previas.length - 1; k >= filas.length; k--) conf.deleteRow(previas[k]);
 }
 
 // Copia a Invitados el nombre y apellido que el invitado completó en la invitación, solo donde faltaban:
@@ -309,6 +395,24 @@ function buscaInvitado_(codigo) {
   const vals = sh.getRange(2, 1, n, 6).getValues();
   const i = vals.findIndex(v => String(v[0]).trim().toLowerCase() === codigo);
   return i < 0 ? null : { fila: i + 2, datos: vals[i] };
+}
+
+function normaliza_(s) {
+  return String(s == null ? '' : s).trim().toLowerCase().slice(0, 40);
+}
+
+// Contadores aproximados por ventana de 10 minutos (caché del script), para frenar abusos.
+function ventana_(tipo) { return 'cnt-' + tipo + '-' + Math.floor(Date.now() / 600000); }
+function contador_(tipo) {
+  try { return Number(CacheService.getScriptCache().get(ventana_(tipo)) || 0); } catch (e) { return 0; }
+}
+function suma_(tipo) {
+  try {
+    const cache = CacheService.getScriptCache(), k = ventana_(tipo);
+    const n = Number(cache.get(k) || 0) + 1;
+    cache.put(k, String(n), 900);
+    return n;
+  } catch (e) { return 0; }
 }
 
 function limpia_(s, max) {

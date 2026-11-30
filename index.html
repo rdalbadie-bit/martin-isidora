@@ -511,6 +511,7 @@ img { display: block; max-width: 100%; height: auto; }
 .rsvp ::placeholder { color: var(--ink-soft); font-style: italic; opacity: .85; }
 .rsvp input:focus, .rsvp select:focus { outline: none; border-color: var(--olive); box-shadow: 0 0 0 3px rgba(123, 125, 88, .25); }
 .rsvp input[aria-invalid="true"] { border-color: var(--wine); }
+.rsvp input[readonly] { background: transparent; border-color: var(--line); color: var(--ink-soft); }
 #personas { display: grid; gap: 14px; }
 .persona { display: grid; gap: 12px; padding: 16px 14px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 253, 250, .5); }
 .persona-nombre { font-family: var(--font-hand); font-size: 1.75rem; line-height: 1.15; text-align: center; color: var(--wine); }
@@ -856,7 +857,7 @@ img { display: block; max-width: 100%; height: auto; }
 
       <div id="cancion-block">
         <label class="sr" for="f-cancion">Canción infaltable para el party</label>
-        <input type="text" id="f-cancion" placeholder="Canción infaltable para el party">
+        <input type="text" id="f-cancion" placeholder="Canción infaltable para el party" maxlength="120">
       </div>
 
       <p class="form-error" id="f-error" role="alert" hidden></p>
@@ -876,8 +877,8 @@ img { display: block; max-width: 100%; height: auto; }
         <p class="persona-nombre"></p>
         <div class="p-nombres">
           <p class="p-ayuda"></p>
-          <input type="text" class="p-nom" placeholder="Nombre" autocomplete="given-name">
-          <input type="text" class="p-ape" placeholder="Apellido" autocomplete="family-name">
+          <input type="text" class="p-nom" placeholder="Nombre" autocomplete="given-name" maxlength="60">
+          <input type="text" class="p-ape" placeholder="Apellido" autocomplete="family-name" maxlength="60">
         </div>
         <div class="yn">
           <label><input type="radio" class="p-si" value="si" checked> Sí</label>
@@ -888,7 +889,7 @@ img { display: block; max-width: 100%; height: auto; }
             <option value="" disabled selected>Alergia o restricción alimentaria</option>
             <option>Ninguna</option><option>Vegetariano</option><option>Vegano</option><option>Celíaco</option><option>Otro</option>
           </select>
-          <input type="text" class="p-otro" placeholder="Cuéntanos cuál" hidden>
+          <input type="text" class="p-otro" placeholder="Cuéntanos cuál" maxlength="100" hidden>
         </div>
       </div>
     </template>
@@ -1069,6 +1070,7 @@ img { display: block; max-width: 100%; height: auto; }
   const codigo = (new URLSearchParams(location.search).get('i') || '').trim().toLowerCase().slice(0, 20);
   const form = $('rsvp'), send = $('send'), err = $('f-error'), lista = $('personas');
   let pareja = false;                 // true si la invitación es con acompañante
+  let cargada = false;                // true cuando llegaron los datos de la invitación (link personal)
   let fichas = [];                    // una por persona: { el, datos }
 
   function armaFichas(personas) {
@@ -1088,6 +1090,7 @@ img { display: block; max-width: 100%; height: auto; }
       const suyo = i > 0 ? ' de tu acompañante' : '';
       q('.p-nom').value = p.nombre || '';
       q('.p-ape').value = p.apellido || '';
+      q('.p-nom').readOnly = !!p.nombre;       // el nombre que ya está en la planilla no se cambia aquí
       q('.p-nom').setAttribute('aria-label', 'Nombre' + suyo);
       q('.p-ape').setAttribute('aria-label', 'Apellido' + suyo);
       if (p.pideNombre) { q('.p-nom').setAttribute('aria-required', 'true'); q('.p-ape').setAttribute('aria-required', 'true'); }
@@ -1134,7 +1137,11 @@ img { display: block; max-width: 100%; height: auto; }
           : { titulo: 'Tu acompañante', nombre: '', apellido: '', pideNombre: true, ayuda: 'Nombre y apellido de tu acompañante' });
       }
       armaFichas(personas);
+      cargada = true;
       if (g.respuesta && g.respuesta.personas && g.respuesta.personas.length) muestraPrevia(g.respuesta);
+    } else if (codigo) {
+      err.textContent = 'No pudimos cargar los datos de tu invitación. Revisa tu conexión y vuelve a abrir el link que te enviaron.';
+      err.hidden = false;
     }
     to.style.visibility = '';
   }
@@ -1181,7 +1188,7 @@ img { display: block; max-width: 100%; height: auto; }
       apellido: pide ? ape : (f.datos.apellido || ''),
       nom, ape,
       asiste,
-      dieta: asiste !== 'si' ? '' : (dieta === 'Otro' ? 'Otro: ' + (q('.p-otro').value.trim() || 'sin detalle') : dieta)
+      dieta: asiste !== 'si' ? '' : (dieta === 'Otro' ? 'Otro: ' + q('.p-otro').value.trim() : dieta)
     };
   }
   function update() {
@@ -1213,6 +1220,9 @@ img { display: block; max-width: 100%; height: auto; }
       }
       if (d.asiste === 'si' && !d.dieta) {
         return [q('.p-dieta'), 'Elige la alimentación' + quien + '. Si no hay ninguna restricción, elige "Ninguna".'];
+      }
+      if (d.asiste === 'si' && /^Otro:\s*$/.test(d.dieta)) {
+        return [q('.p-otro'), 'Cuéntanos cuál es la alergia o restricción' + quien + '.'];
       }
     }
     return null;
@@ -1257,14 +1267,43 @@ img { display: block; max-width: 100%; height: auto; }
     if (modo !== 'previa') $('gracias').focus();
   }
 
-  // Link general (sin código): este celular recuerda la última respuesta enviada.
-  const CLAVE_LOCAL = 'rsvp-' + (codigo || 'general');
+  // Link general (sin código): este celular recuerda que ya respondió (nombre y asistencia, sin alimentación)
+  // y una clave al azar que identifica su respuesta en la planilla. Con link personal no se guarda nada aquí.
+  const CLAVE_LOCAL = 'rsvp-general';
+  try { if (codigo) localStorage.removeItem('rsvp-' + codigo); } catch (e) { /* copias antiguas que incluían alimentación */ }
+  let claveTemporal = '';
+  function nuevaClave() {
+    const b = new Uint8Array(16);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(b); else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+    return Array.from(b, x => (x % 36).toString(36)).join('');
+  }
+  function claveGeneral() {
+    try {
+      let c = localStorage.getItem('rsvp-clave') || '';
+      if (!/^[a-z0-9]{12,40}$/.test(c)) { c = nuevaClave(); localStorage.setItem('rsvp-clave', c); }
+      return c;
+    } catch (e) { return claveTemporal || (claveTemporal = nuevaClave()); }
+  }
+  const sinDieta = ps => ps.map(p => ({ nombre: p.nombre, apellido: p.apellido, asiste: p.asiste }));
   function guardaLocal(cuerpo) {
-    try { localStorage.setItem(CLAVE_LOCAL, JSON.stringify({ fecha: new Date().toISOString(), cancion: cuerpo.cancion, personas: cuerpo.personas })); } catch (e) { /* sin almacenamiento */ }
+    if (codigo) return;
+    try { localStorage.setItem(CLAVE_LOCAL, JSON.stringify({ fecha: new Date().toISOString(), cancion: cuerpo.cancion, personas: sinDieta(cuerpo.personas) })); } catch (e) { /* sin almacenamiento */ }
   }
   function leeLocal() {
-    try { const r = JSON.parse(localStorage.getItem(CLAVE_LOCAL) || 'null'); return r && r.personas && r.personas.length ? r : null; } catch (e) { return null; }
+    try {
+      const r = JSON.parse(localStorage.getItem(CLAVE_LOCAL) || 'null');
+      if (!r || !r.personas || !r.personas.length) return null;
+      if (r.personas.some(p => 'dieta' in p)) { r.personas = sinDieta(r.personas); localStorage.setItem(CLAVE_LOCAL, JSON.stringify(r)); }
+      return r;
+    } catch (e) { return null; }
   }
+  const MENSAJES = {
+    invitacion: 'No encontramos tu invitación. Abre el link que te enviaron por WhatsApp.',
+    plazas: 'Tu invitación cambió. Vuelve a abrir el link que te enviaron.',
+    nombre: 'Falta un nombre o un apellido. Revisa el formulario e inténtalo de nuevo.',
+    datos: 'Revisa los datos del formulario e inténtalo de nuevo.',
+    ocupado: 'Hay muchas respuestas en este momento. Inténtalo de nuevo en un minuto.'
+  };
 
   let enviando = false, respondida = false;
   form.addEventListener('input', () => { update(); limpiaError(); });
@@ -1272,6 +1311,11 @@ img { display: block; max-width: 100%; height: auto; }
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (enviando) return;
+    if (codigo && !cargada) {
+      err.textContent = 'Todavía no cargamos tu invitación. Revisa tu conexión y vuelve a abrir el link que te enviaron.';
+      err.hidden = false;
+      return;
+    }
     update();
     const datos = fichas.map(leeFicha);
     const malo = valida(datos);
@@ -1290,19 +1334,24 @@ img { display: block; max-width: 100%; height: auto; }
       cancion: $('cancion-block').hidden ? '' : $('f-cancion').value.trim(),
       personas: datos.map(d => ({ nombre: d.nombre, apellido: d.apellido, asiste: d.asiste, dieta: d.dieta }))
     };
-    fetch(CONFIG.api, { method: 'POST', body: JSON.stringify(cuerpo) })
+    if (!codigo) cuerpo.clave = claveGeneral();
+    const ctrlEnvio = window.AbortController ? new AbortController() : null;
+    const plazoEnvio = setTimeout(() => { if (ctrlEnvio) ctrlEnvio.abort(); }, 25000);
+    fetch(CONFIG.api, Object.assign({ method: 'POST', body: JSON.stringify(cuerpo) }, ctrlEnvio ? { signal: ctrlEnvio.signal } : {}))
       .then(r => r.json())
       .then(j => {
-        if (!j || !j.ok) throw new Error((j && j.error) || 'sin respuesta');
+        if (!j || !j.ok) { const x = new Error('rechazada'); x.motivo = (j && j.error) || ''; throw x; }
         guardaLocal(cuerpo);
         muestraGracias(datos, respondida ? 'cambio' : 'nueva');
         respondida = true;
       })
-      .catch(() => {
-        err.textContent = 'No pudimos guardar tu respuesta. Revisa tu conexión e inténtalo de nuevo.';
+      .catch(x => {
+        err.textContent = MENSAJES[x && x.motivo] || (x && x.name === 'AbortError'
+          ? 'La conexión tardó demasiado y no sabemos si tu respuesta quedó guardada. Vuelve a abrir tu invitación para revisarlo.'
+          : 'No pudimos guardar tu respuesta. Revisa tu conexión e inténtalo de nuevo.');
         err.hidden = false;
       })
-      .then(() => { enviando = false; send.disabled = false; send.textContent = 'Enviar'; });
+      .then(() => { clearTimeout(plazoEnvio); enviando = false; send.disabled = false; send.textContent = 'Enviar'; });
   });
   $('otra').addEventListener('click', () => {
     limpiaError();
