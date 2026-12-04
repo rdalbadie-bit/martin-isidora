@@ -180,15 +180,19 @@ function planMesas_() {
     const m = conSuGrupo(g, usables.filter(x => x.libres >= c.personas));
     if (m) pon(c, m); else faltan.push(c);
   }));
-  // 2) El resto, grupo por grupo: con su grupo si ya hay; si no, la mesa más justa donde cabe todo lo que falta del grupo;
-  //    si el grupo no cabe entero en ninguna, la mesa con más lugares libres.
+  // 2) El resto, grupo por grupo: con su grupo si ya hay; si no, una mesa vacía donde quepa todo lo que falta del grupo
+  //    (así cada grupo tiene su mesa mientras haya mesas libres); si no hay, la mesa más justa donde quepa todo;
+  //    y si el grupo no cabe entero en ninguna, la mesa con más lugares libres.
+  const vacia = m => !Object.keys(m.grupos).length;
   orden.forEach(({ g }) => {
     const lista = faltan.filter(c => c.grupo === g);
     let resto = lista.reduce((s, c) => s + c.personas, 0);
     lista.forEach(c => {
       const caben = usables.filter(m => m.libres >= c.personas);
+      const cabeTodo = caben.filter(m => m.libres >= resto);
       const elegida = conSuGrupo(g, caben) ||
-        caben.filter(m => m.libres >= resto).sort((a, b) => a.libres - b.libres)[0] ||
+        cabeTodo.filter(vacia)[0] ||
+        cabeTodo.sort((a, b) => a.libres - b.libres)[0] ||
         caben.slice().sort((a, b) => b.libres - a.libres)[0];
       resto -= c.personas;
       if (elegida) pon(c, elegida); else sinLugar.push(c);
