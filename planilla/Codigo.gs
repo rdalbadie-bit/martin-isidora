@@ -9,6 +9,8 @@
  *  - Confirmaciones: una fila por persona que responde.
  *  - Mensaje: textos de WhatsApp (se pueden editar).
  *  - Resumen: totales, alimentación y canciones.
+ *  - Mesas: una fila por mesa (nombre, capacidad, si "Sugerir mesas" puede llenarla), con su ocupación, nombres y
+ *    alimentación; los confirmados sin mesa y la lista de grupos. En Invitados, "Grupo" y "Mesa" van en N y O.
  *
  * La invitación usa esta planilla como "aplicación web":
  *  - doGet(?id=código)  -> quién invita, nombre del invitado y del acompañante, y su respuesta si ya respondió.
@@ -19,7 +21,10 @@ const LINK_BASE = 'https://isidoraymartin.cl/?i=';
 
 const H_INV = ['Código', 'Invitado de', 'Nombre', 'Apellido', 'Nombre acompañante', 'Apellido acompañante',
   'Teléfono', 'Link personal', 'Enviar por WhatsApp', 'Respondió', 'Asiste invitado', 'Asiste acompañante',
-  'Personas confirmadas'];
+  'Personas confirmadas', 'Grupo', 'Mesa'];
+const GRUPOS = ['Familia Isidora', 'Familia Martín', 'Amigos Isidora', 'Amigos Martín', 'Trabajo', 'Otros'];
+const MESAS_INICIALES = 20;          // mesas que se crean la primera vez (se pueden agregar o quitar en la hoja Mesas)
+const CAPACIDAD_MESA = 10;
 const H_CONF = ['Fecha', 'Código', 'Invitado de', 'Tipo', 'Nombre', 'Apellido', 'Asiste', 'Alimentación',
   'Canción infaltable'];
 
@@ -35,6 +40,8 @@ const MSJ_SIN_NOMBRE = '¡Hola, {nombre} y acompañante! ¡Nos casamos! {novio} 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Invitación')
     .addItem('Crear códigos que falten', 'codigosFaltantes')
+    .addSeparator()
+    .addItem('Sugerir mesas', 'sugerirMesas')
     .addSeparator()
     .addItem('Borrar respuestas de invitaciones borradas', 'borrarRespuestasHuerfanas')
     .addToUi();
@@ -90,6 +97,109 @@ function respuestasHuerfanas_() {
     out.push({ fila: i + 2, codigo: c, nombre: (String(r[4]).trim() + ' ' + String(r[5]).trim()).trim() || '(sin nombre)' });
   });
   return out;
+}
+
+/* ---------- Mesas ---------- */
+// Sienta a las invitaciones confirmadas que todavía no tienen mesa, en las mesas marcadas con ✓ en la hoja Mesas.
+// Junta a cada grupo cuando cabe, nunca pasa la capacidad y nunca cambia una mesa ya puesta (a mano o antes).
+function sugerirMesas() {
+  const ui = SpreadsheetApp.getUi();
+  const plan = planMesas_();
+  if (!plan.pendientes) { ui.alert('Todas las invitaciones confirmadas ya tienen mesa.'); return; }
+  if (!plan.asignar.length) {
+    ui.alert('No quedan lugares libres en las mesas marcadas con ✓ en la hoja Mesas. Agrega mesas o aumenta su capacidad.');
+    return;
+  }
+  const personas = plan.asignar.reduce((s, a) => s + a.personas, 0);
+  const faltan = plan.sinLugar.length
+    ? '\n\nNo alcanzan los lugares para: ' + nombres_(plan.sinLugar.map(c => c.nombre)) + '. Agrega mesas o aumenta su capacidad.' : '';
+  const resp = ui.alert('Sugerir mesas',
+    'Se sentará a ' + cuenta_(plan.asignar.length, 'invitación', 'invitaciones') + ' (' + cuenta_(personas, 'persona', 'personas') +
+    ') en las mesas marcadas con ✓, juntando a cada grupo. Las invitaciones que ya tienen mesa no cambian.' + faltan +
+    '\n\n¿Continuar? Después puedes cambiar cualquier mesa a mano en Invitados, columna Mesa.', ui.ButtonSet.YES_NO);
+  if (resp !== ui.Button.YES) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) { ui.alert('Se está guardando una confirmación. Intenta de nuevo en un momento.'); return; }
+  let hechas = 0, gente = 0;
+  try {
+    const inv = SpreadsheetApp.getActive().getSheetByName('Invitados');
+    planMesas_().asignar.forEach(a => { inv.getRange(a.fila, 15).setValue(a.mesa); hechas++; gente += a.personas; });
+  } finally {
+    lock.releaseLock();
+  }
+  ui.alert('Listo: se sentó a ' + cuenta_(hechas, 'invitación', 'invitaciones') + ' (' + cuenta_(gente, 'persona', 'personas') +
+    '). Revisa la hoja Mesas.');
+}
+
+// Calcula, sin escribir nada, en qué mesa iría cada invitación confirmada que no tiene mesa.
+// Una invitación ocupa lo que confirmó; si aún no responde, ocupa sus lugares invitados (quedan reservados).
+function planMesas_() {
+  const ss = SpreadsheetApp.getActive();
+  const inv = ss.getSheetByName('Invitados'), mes = ss.getSheetByName('Mesas');
+  const ni = inv.getLastRow() - 1, nm = mes ? mes.getLastRow() - 1 : 0;
+  const mesas = [], porClave = {};
+  if (nm > 0) mes.getRange(2, 1, nm, 3).getValues().forEach(r => {
+    const clave = String(r[0]).trim();
+    if (!clave || porClave[clave]) return;
+    porClave[clave] = { nombre: r[0], libres: Number(r[1]) || 0, sugerir: r[2] === true, grupos: {} };
+    mesas.push(porClave[clave]);
+  });
+  const candidatas = [];
+  if (ni > 0) inv.getRange(2, 1, ni, 15).getValues().forEach((r, i) => {
+    const d = r.map(x => (x instanceof Date ? 'fecha' : String(x).trim()));
+    if (!d[2]) return;
+    const grupo = d[13], respondio = d[9] !== '', confirmadas = Number(r[12]) || 0;
+    if (d[14]) {
+      const m = porClave[d[14]];
+      const ocupa = respondio ? confirmadas : 1 + (d[4] ? 1 : 0);
+      if (m && ocupa) { m.libres -= ocupa; m.grupos[grupo] = (m.grupos[grupo] || 0) + ocupa; }
+    } else if (respondio && confirmadas > 0) {
+      candidatas.push({ fila: i + 2, grupo, personas: confirmadas, nombre: (d[2] + ' ' + d[3]).trim() + (d[4] ? ' y ' + (d[4] + ' ' + d[5]).trim() : '') });
+    }
+  });
+
+  // Grupos más grandes primero; dentro de cada grupo, las invitaciones más grandes primero.
+  const grupos = {};
+  candidatas.forEach(c => (grupos[c.grupo] = grupos[c.grupo] || []).push(c));
+  const orden = Object.keys(grupos).map(g => ({
+    g, lista: grupos[g].sort((a, b) => b.personas - a.personas || a.fila - b.fila),
+    total: grupos[g].reduce((s, c) => s + c.personas, 0)
+  })).sort((a, b) => b.total - a.total || (a.g < b.g ? -1 : a.g > b.g ? 1 : 0));
+  const usables = mesas.filter(m => m.sugerir);
+  const asignar = [], sinLugar = [];
+  const pon = (c, m) => {
+    m.libres -= c.personas;
+    m.grupos[c.grupo] = (m.grupos[c.grupo] || 0) + c.personas;
+    asignar.push({ fila: c.fila, mesa: m.nombre, personas: c.personas, nombre: c.nombre });
+  };
+  // La mesa con espacio donde ya hay más gente de ese grupo ("" = sin grupo, no cuenta como grupo).
+  const conSuGrupo = (g, caben) => (g ? caben.filter(m => m.grupos[g]).sort((a, b) => b.grupos[g] - a.grupos[g])[0] : null);
+  // 1) Primero, quien ya tiene a su grupo sentado en una mesa con espacio va con ellos (antes de que otro grupo la ocupe).
+  const faltan = [];
+  orden.forEach(({ g, lista }) => lista.forEach(c => {
+    const m = conSuGrupo(g, usables.filter(x => x.libres >= c.personas));
+    if (m) pon(c, m); else faltan.push(c);
+  }));
+  // 2) El resto, grupo por grupo: con su grupo si ya hay; si no, la mesa más justa donde cabe todo lo que falta del grupo;
+  //    si el grupo no cabe entero en ninguna, la mesa con más lugares libres.
+  orden.forEach(({ g }) => {
+    const lista = faltan.filter(c => c.grupo === g);
+    let resto = lista.reduce((s, c) => s + c.personas, 0);
+    lista.forEach(c => {
+      const caben = usables.filter(m => m.libres >= c.personas);
+      const elegida = conSuGrupo(g, caben) ||
+        caben.filter(m => m.libres >= resto).sort((a, b) => a.libres - b.libres)[0] ||
+        caben.slice().sort((a, b) => b.libres - a.libres)[0];
+      resto -= c.personas;
+      if (elegida) pon(c, elegida); else sinLugar.push(c);
+    });
+  });
+  return { asignar, sinLugar, pendientes: candidatas.length };
+}
+
+function cuenta_(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
+function nombres_(lista) {
+  return lista.slice(0, 10).join(', ') + (lista.length > 10 ? ' y ' + (lista.length - 10) + ' más' : '');
 }
 
 /* ---------- Armar la planilla ---------- */
@@ -156,6 +266,7 @@ function configurar() {
 
   formulasConfirmaciones_(conf);
   armaResumen_(res);
+  armaMesas_(ss);
   avisosAutomaticas_(ss);
 
   colorearCampos();
@@ -170,6 +281,7 @@ function actualizarPlanilla() {
   formulasInvitados_(ss.getSheetByName('Invitados'));
   formulasConfirmaciones_(ss.getSheetByName('Confirmaciones'));
   armaResumen_(ss.getSheetByName('Resumen'));
+  armaMesas_(ss);
   avisosAutomaticas_(ss);
   return 'Planilla actualizada';
 }
@@ -182,11 +294,18 @@ function avisosAutomaticas_(ss) {
   const quita = (sh, tipo) => sh.getProtections(tipo).forEach(p => {
     if (String(p.getDescription()).indexOf(MARCA) === 0) p.remove();
   });
-  [['Invitados', 'H1:M', 'link personal, botón Enviar y respuestas'],
-   ['Confirmaciones', 'J1:J', 'estado de cada respuesta']].forEach(([nombre, rango, que]) => {
+  const rangos = [
+    ['Invitados', 'H1:M', 'link personal, botón Enviar y respuestas'],
+    ['Confirmaciones', 'J1:K', 'estado y mesa de cada respuesta'],
+    ['Mesas', 'D1:I', 'ocupación, nombres y alimentación de cada mesa'],
+    ['Mesas', 'K1:M', 'confirmados que aún no tienen mesa']];
+  [...new Set(rangos.map(r => r[0]))].forEach(n => {
+    const sh = ss.getSheetByName(n);
+    if (sh) quita(sh, SpreadsheetApp.ProtectionType.RANGE);
+  });
+  rangos.forEach(([nombre, rango, que]) => {
     const sh = ss.getSheetByName(nombre);
-    quita(sh, SpreadsheetApp.ProtectionType.RANGE);
-    sh.getRange(rango).protect().setDescription(MARCA + ': ' + que + '. No escribir aquí.').setWarningOnly(true);
+    if (sh) sh.getRange(rango).protect().setDescription(MARCA + ': ' + que + '. No escribir aquí.').setWarningOnly(true);
   });
   const res = ss.getSheetByName('Resumen');
   quita(res, SpreadsheetApp.ProtectionType.SHEET);
@@ -235,10 +354,12 @@ function formulasConfirmaciones_(conf) {
     'IF(COUNTIF(Invitados!A2:A, B2:B), "Vigente", "Invitación borrada"))))}');
   conf.getRange('J1').setNote('"Invitación borrada" = el código ya no está en Invitados (se borró o se cambió esa fila). ' +
     'Esa respuesta no se cuenta en Resumen. Para borrarlas todas: menú Invitación → Borrar respuestas de invitaciones borradas.');
+  // K "Mesa": la mesa de su invitación (columna O de Invitados), como texto.
+  conf.getRange('K1').setFormula('={"Mesa"; ARRAYFORMULA(IF(A2:A="",, IFERROR(VLOOKUP(B2:B, {Invitados!A2:A, Invitados!O2:O}, 2, FALSE)&"", "")))}');
   conf.getRange('A2:A').setNumberFormat('dd-mm-yyyy hh:mm');
-  [130, 70, 100, 100, 130, 130, 60, 160, 240, 130].forEach((w, i) => conf.setColumnWidth(i + 1, w));
-  conf.getRange('A1:J1').setBackground('#7B7D58').setFontColor('#ffffff').setFontWeight('bold');
-  reglaFormato_(conf, '$J2="Invitación borrada"', '=$J2="Invitación borrada"', conf.getRange('A2:J'), '#F8D7DA', '#8A1C2B');
+  [130, 70, 100, 100, 130, 130, 60, 160, 240, 130, 60].forEach((w, i) => conf.setColumnWidth(i + 1, w));
+  conf.getRange('A1:K1').setBackground('#7B7D58').setFontColor('#ffffff').setFontWeight('bold');
+  reglaFormato_(conf, '$J2="Invitación borrada"', '=$J2="Invitación borrada"', conf.getRange('A2:K'), '#F8D7DA', '#8A1C2B');
 }
 
 // Resumen: totales que cuentan solo las respuestas vigentes (de invitaciones que siguen en la lista).
@@ -277,6 +398,83 @@ function armaResumen_(res) {
   res.setColumnWidth(1, 330); res.setColumnWidth(2, 90); res.setColumnWidth(3, 40);
   res.setColumnWidth(4, 200); res.setColumnWidth(5, 220); res.setColumnWidth(6, 260);
   reglaFormato_(res, '$B$11>0', '=$B$11>0', res.getRange('A11:B11'), '#F8D7DA', '#8A1C2B');
+}
+
+// Mesas: A nombre de la mesa, B capacidad, C ✓ si "Sugerir mesas" puede sentar gente ahí (se escriben a mano).
+// D a I se calculan solos. K:M = invitaciones confirmadas que aún no tienen mesa. O = lista de grupos (editable).
+// En Invitados agrega N "Grupo" y O "Mesa" con listas desplegables. Nunca borra lo que ya está escrito.
+function armaMesas_(ss) {
+  const inv = ss.getSheetByName('Invitados');
+  const resumen = ss.getSheetByName('Resumen');
+  const mes = ss.getSheetByName('Mesas') || ss.insertSheet('Mesas', resumen ? resumen.getIndex() : ss.getNumSheets());
+  const celeste = (rg, encabezado) => (encabezado
+    ? rg.setBackground('#A9D8F5').setFontColor('#0B3A5B').setFontWeight('bold').setWrap(true)
+    : rg.setBackground('#E3F3FD').setBorder(true, true, true, true, true, true, '#B5D9F0', SpreadsheetApp.BorderStyle.SOLID));
+
+  // La primera vez: mesas 1 a 20 de 10 personas, todas disponibles para "Sugerir mesas", y los grupos de ejemplo.
+  if (mes.getRange('A1').getValue() !== 'Mesa') {
+    const filas = [];
+    for (let i = 1; i <= MESAS_INICIALES; i++) filas.push([i, CAPACIDAD_MESA, true]);
+    mes.getRange('A1:C1').setValues([['Mesa', 'Capacidad', 'Sugerir']]);
+    mes.getRange(2, 1, filas.length, 3).setValues(filas);
+  }
+  if (mes.getRange('O1').getValue() !== 'Grupos') {
+    mes.getRange('O1').setValue('Grupos');
+    mes.getRange(2, 15, GRUPOS.length, 1).setValues(GRUPOS.map(g => [g]));
+  }
+  mes.getRange('C2:C101').setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+
+  // Columnas que se calculan solas
+  const asisten = 'Confirmaciones!G2:G="Sí", Confirmaciones!J2:J="Vigente", Confirmaciones!K2:K=m&""';
+  const porMesa = (titulo, lista, condiciones, sep) => '={"' + titulo + '"; MAP(A2:A, LAMBDA(m, IF(m="", "", ' +
+    'IFERROR(TEXTJOIN("' + sep + '", TRUE, FILTER(ARRAYFORMULA(' + lista + '), ' + condiciones + ')), ""))))}';
+  const invitacion = 'TRIM(Invitados!C2:C&" "&Invitados!D2:D&IF(Invitados!E2:E="", "", " y "&Invitados!E2:E&" "&Invitados!F2:F))';
+  mes.getRange('D1').setFormula('={"Asisten"; ARRAYFORMULA(IF(A2:A="",, SUMIF(Invitados!O2:O, A2:A, Invitados!M2:M)))}');
+  mes.getRange('E1').setFormula('={"Por confirmar"; ARRAYFORMULA(IF(A2:A="",, ' +
+    'COUNTIFS(Invitados!O2:O, A2:A, Invitados!J2:J, "", Invitados!C2:C, "<>") + ' +
+    'COUNTIFS(Invitados!O2:O, A2:A, Invitados!J2:J, "", Invitados!E2:E, "<>")))}');
+  mes.getRange('F1').setFormula('={"Libres"; ARRAYFORMULA(IF(A2:A="",, B2:B-D2:D-E2:E))}');
+  mes.getRange('G1').setFormula(porMesa('Asisten (nombres)', 'Confirmaciones!E2:E&" "&Confirmaciones!F2:F', asisten, ', '));
+  mes.getRange('H1').setFormula(porMesa('Por confirmar (nombres)', invitacion,
+    'Invitados!O2:O=m, Invitados!J2:J="", Invitados!C2:C<>""', ', '));
+  mes.getRange('I1').setFormula(porMesa('Alimentación especial', 'Confirmaciones!E2:E&" "&Confirmaciones!F2:F&": "&Confirmaciones!H2:H',
+    asisten + ', Confirmaciones!H2:H<>"Ninguna", Confirmaciones!H2:H<>""', '; '));
+  mes.getRange('K1').setFormula('={"Confirmados sin mesa", "Grupo", "Personas"; IFERROR(FILTER({ARRAYFORMULA(' + invitacion + '), ' +
+    'Invitados!N2:N, Invitados!M2:M}, Invitados!M2:M>0, Invitados!O2:O=""), {"", "", ""})}');
+
+  // Formato y notas
+  mes.setFrozenRows(1);
+  celeste(mes.getRange('A1:C1'), true); celeste(mes.getRange('A2:C101'));
+  celeste(mes.getRange('O1'), true); celeste(mes.getRange('O2:O40'));
+  mes.getRange('D1:I1').setBackground('#6F1D2B').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
+  mes.getRange('K1:M1').setBackground('#7B7D58').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
+  mes.getRange('G2:I').setWrap(true).setVerticalAlignment('top');
+  mes.getRange('K2:K').setWrap(true);
+  [70, 80, 70, 70, 95, 60, 320, 260, 260, 20, 260, 140, 80, 20, 160].forEach((w, i) => mes.setColumnWidth(i + 1, w));
+  mes.getRange('A1').setNote('Nombre o número de la mesa (ej.: 1, 2… o "Novios"). Para agregar una mesa, escríbela en la ' +
+    'primera fila libre; para quitarla, borra su nombre y capacidad.');
+  mes.getRange('B1').setNote('Cuántas personas caben en la mesa.');
+  mes.getRange('C1').setNote('✓ = el menú Invitación → Sugerir mesas puede sentar gente aquí. Desmarca la mesa de los ' +
+    'novios u otras que quieras llenar solo a mano.');
+  mes.getRange('E1').setNote('Personas de invitaciones con esta mesa que todavía no responden: ya tienen su lugar reservado.');
+  mes.getRange('K1').setNote('Invitaciones donde al menos una persona confirmó que va y que todavía no tienen mesa. ' +
+    'Las respuestas del link general no aparecen: para darles mesa, agrega a esa persona en Invitados.');
+  mes.getRange('O1').setNote('Agrega, cambia o quita grupos aquí: son las opciones de la columna Grupo en Invitados.');
+  reglaFormato_(mes, '$F2<0', '=AND($A2<>"",$F2<0)', mes.getRange('A2:I'), '#F8D7DA', '#8A1C2B');
+  reglaFormato_(mes, '$F2=0', '=AND($A2<>"",$F2=0)', mes.getRange('A2:I'), '#DDE8CF', '#3B4A1F');
+
+  // Invitados: N "Grupo" y O "Mesa", con listas que salen de la hoja Mesas
+  inv.getRange('N1:O1').setValues([['Grupo', 'Mesa']]);
+  celeste(inv.getRange('N1:O1'), true);
+  celeste(inv.getRange(2, 14, inv.getMaxRows() - 1, 2));
+  inv.setColumnWidth(14, 140); inv.setColumnWidth(15, 70);
+  inv.getRange('N2:N').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(mes.getRange('O2:O'), true)
+    .setAllowInvalid(false).setHelpText('Elige un grupo. La lista se cambia en la hoja Mesas, columna O.').build());
+  inv.getRange('O2:O').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(mes.getRange('A2:A'), true)
+    .setAllowInvalid(false).setHelpText('Elige la mesa. Las mesas se definen en la hoja Mesas.').build());
+  inv.getRange('N1').setNote('Con quién conviene sentarlos (familia, amigos, trabajo…). "Sugerir mesas" junta a cada grupo.');
+  inv.getRange('O1').setNote('Mesa de esta invitación (las dos personas van juntas). Se puede elegir a mano o con ' +
+    'el menú Invitación → Sugerir mesas, que solo llena las que están vacías.');
 }
 
 function hoja_(ss, nombre, encabezados) {
