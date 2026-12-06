@@ -396,12 +396,41 @@ function armaResumen_(res) {
   res.getRange('D2').setFormula('=IFERROR(ARRAYFORMULA(FILTER({Confirmaciones!E2:E&" "&Confirmaciones!F2:F, Confirmaciones!H2:H}, ' +
     'Confirmaciones!G2:G="Sí", Confirmaciones!H2:H<>"Ninguna", Confirmaciones!H2:H<>"", Confirmaciones!J2:J="Vigente")), "")');
   res.getRange('F2').setFormula('=IFERROR(FILTER(Confirmaciones!I2:I, Confirmaciones!I2:I<>"", Confirmaciones!J2:J="Vigente"), "")');
+
+  // H:M "Personas por grupo": una fila por grupo de la lista (hoja Mesas, columna O), "Sin grupo" y "Total".
+  // Cuenta las invitaciones de Invitados con su columna Grupo (N). "Sin grupo" = sin grupo o con uno que ya no está en la lista.
+  res.getRange('H1:M1').setValues([['Personas por grupo', 'Invitaciones', 'Personas invitadas', 'Asisten', 'No asisten', 'Sin responder']]);
+  res.getRange('H2').setFormula('=LET(nombre, Invitados!C2:C, acomp, Invitados!E2:E, grupo, Invitados!N2:N, ' +
+    'respondio, Invitados!J2:J, asisteInv, Invitados!K2:K, asisteAco, Invitados!L2:L, confirmadas, Invitados!M2:M, ' +
+    'grupos, UNIQUE(FILTER(Mesas!O2:O, Mesas!O2:O<>"")), ' +
+    'gInv, ARRAYFORMULA(COUNTIFS(grupo, grupos, nombre, "<>")), ' +
+    'gPer, ARRAYFORMULA(gInv + COUNTIFS(grupo, grupos, nombre, "<>", acomp, "<>")), ' +
+    'gAsi, ARRAYFORMULA(SUMIFS(confirmadas, grupo, grupos, nombre, "<>")), ' +
+    'gNoAsi, ARRAYFORMULA(COUNTIFS(grupo, grupos, nombre, "<>", asisteInv, "No") + ' +
+    'COUNTIFS(grupo, grupos, nombre, "<>", asisteAco, "No")), ' +
+    'gSinResp, ARRAYFORMULA(COUNTIFS(grupo, grupos, nombre, "<>", respondio, "") + ' +
+    'COUNTIFS(grupo, grupos, nombre, "<>", acomp, "<>", respondio, "")), ' +
+    'tInv, COUNTIF(nombre, "<>"), tPer, tInv + COUNTIFS(nombre, "<>", acomp, "<>"), ' +
+    'tAsi, SUMIFS(confirmadas, nombre, "<>"), ' +
+    'tNoAsi, COUNTIFS(nombre, "<>", asisteInv, "No") + COUNTIFS(nombre, "<>", asisteAco, "No"), ' +
+    'tSinResp, COUNTIFS(nombre, "<>", respondio, "") + COUNTIFS(nombre, "<>", acomp, "<>", respondio, ""), ' +
+    'VSTACK(HSTACK(grupos, gInv, gPer, gAsi, gNoAsi, gSinResp), ' +
+    '{"Sin grupo", tInv - SUM(gInv), tPer - SUM(gPer), tAsi - SUM(gAsi), tNoAsi - SUM(gNoAsi), tSinResp - SUM(gSinResp)}, ' +
+    '{"Total", tInv, tPer, tAsi, tNoAsi, tSinResp}))');
+  res.getRange('H1').setNote('Personas de las invitaciones de la hoja Invitados, según su columna Grupo. ' +
+    '"Sin grupo" = invitaciones sin grupo (o con un grupo que ya no está en la lista de la hoja Mesas). ' +
+    'Las respuestas del link general no tienen grupo y no aparecen aquí.');
+
   res.getRange('A1:A17').setFontWeight('bold');
   res.getRange('A12:B12').setBackground('#F1EDE4');
   res.getRange('D1:F1').setFontWeight('bold').setBackground('#F1EDE4');
+  res.getRange('H1:M1').setFontWeight('bold').setBackground('#F1EDE4').setWrap(true).setVerticalAlignment('top');
   res.setColumnWidth(1, 330); res.setColumnWidth(2, 90); res.setColumnWidth(3, 40);
-  res.setColumnWidth(4, 200); res.setColumnWidth(5, 220); res.setColumnWidth(6, 260);
+  res.setColumnWidth(4, 200); res.setColumnWidth(5, 220); res.setColumnWidth(6, 260); res.setColumnWidth(7, 30);
+  res.setColumnWidth(8, 190); [9, 10, 11, 12, 13].forEach(col => res.setColumnWidth(col, 85));
   reglaFormato_(res, '$B$11>0', '=$B$11>0', res.getRange('A11:B11'), '#F8D7DA', '#8A1C2B');
+  reglaFormato_(res, '$H2="Total"', '=$H2="Total"', res.getRange('H2:M'), '#F1EDE4');
+  reglaFormato_(res, '$H2="Sin grupo"', '=AND($H2="Sin grupo",$I2>0)', res.getRange('H2:M'), '#F8D7DA', '#8A1C2B');
 }
 
 // Mesas: A nombre de la mesa, B capacidad, C ✓ si "Sugerir mesas" puede sentar gente ahí (se escriben a mano).
