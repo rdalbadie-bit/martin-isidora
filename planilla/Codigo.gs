@@ -15,7 +15,8 @@
  * La invitación usa esta planilla como "aplicación web":
  *  - doGet(?id=código)  -> quién invita, nombre del invitado y del acompañante, y su respuesta si ya respondió.
  *  - doPost(respuesta)  -> guarda la confirmación de cada persona.
- *  - doPost({accion:'enviada', codigo}) -> anota en Invitados (columna P) que se tocó "Enviar" (desde enviar.html).
+ *  - doPost({accion:'enviada', codigo, toque:1}) -> anota en Invitados (columna P) que se tocó "Enviar por
+ *    WhatsApp" en enviar.html.
  */
 
 const LINK_BASE = 'https://isidoraymartin.cl/?i=';
@@ -346,8 +347,8 @@ function formulasInvitados_(inv) {
   const texto = 'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(' +
     'IF(E2:E="",Mensaje!$B$1,IF(REGEXMATCH(LOWER(E2:E),"^acompa"),Mensaje!$B$3,Mensaje!$B$2)),' +
     '"{nombre}",C2:C),"{acompañante}",E2:E),"{novio}",IF(B2:B="Isidora","Martín","Isidora")),"{link}",H2:H)';
-  // "Enviar" pasa por isidoraymartin.cl/enviar.html, que anota la fecha en P y abre WhatsApp. Los datos van
-  // después del # (no viajan a ningún servidor): i = código, n = celular, t = mensaje.
+  // "Enviar" abre isidoraymartin.cl/enviar.html; su botón "Enviar por WhatsApp" anota la fecha en P y abre WhatsApp.
+  // Los datos van después del # (no viajan a ningún servidor): i = código, n = celular, t = mensaje.
   inv.getRange('I1').setFormula('={"Enviar por WhatsApp"; ARRAYFORMULA(IF((C2:C="")+(G2:G=""),, IF(B2:B="", "Falta: Invitado de", ' +
     'IF(A2:A="", "Falta el código", IF(' + calza + '=0, "Revisar teléfono", ' +
     'HYPERLINK("' + ENVIAR_BASE + '#i="&A2:A&"&n="&IF(' + L + '=9,"56","")&' + t + '&"&t="&ENCODEURL(' + texto + '),"Enviar"))))))}');
@@ -363,14 +364,14 @@ function formulasInvitados_(inv) {
   inv.getRange('J1').setNote('Fecha de la última respuesta. En amarillo: respondió o cambió su respuesta después del ' +
     '8 de febrero (el plazo para confirmar).');
 
-  // P "Enviada": fecha en que se tocó "Enviar" (la anota enviar.html). Con fecha, la celda "Enviar" se pinta verde.
+  // P "Enviada": fecha en que se tocó "Enviar por WhatsApp" en enviar.html. Con fecha, "Enviar" se pinta verde.
   // Se puede borrar a mano (por ejemplo, si al final no se mandó el mensaje).
   if (inv.getMaxColumns() < 16) inv.insertColumnsAfter(inv.getMaxColumns(), 16 - inv.getMaxColumns());
   inv.getRange('P1').setValue('Enviada').setBackground('#6F1D2B').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
   inv.getRange('P2:P').setNumberFormat('dd-mm-yyyy hh:mm');
   inv.setColumnWidth(16, 120);
-  inv.getRange('P1').setNote('Se llena sola cuando tocas "Enviar": queda la fecha y la celda "Enviar" se pinta verde. ' +
-    'Si al final no mandaste el mensaje, borra la fecha.');
+  inv.getRange('P1').setNote('Se llena sola: tocas "Enviar", y en la página que se abre, "Enviar por WhatsApp". Ahí queda ' +
+    'la fecha y la celda "Enviar" se pinta verde. Si al final no mandaste el mensaje, borra la fecha.');
   reglaFormato_(inv, '$P2<>""', '=$P2<>""', inv.getRange('I2:I'), VERDE[0], VERDE[1]);
 }
 
@@ -648,7 +649,7 @@ function doPost(e) {
     let d;
     try { d = JSON.parse(cuerpo); } catch (x) { return json_({ ok: false, error: 'datos' }); }
     if (!d || typeof d !== 'object') return json_({ ok: false, error: 'datos' });
-    if (d.accion === 'enviada') return marcaEnviada_(d.codigo);   // tiene su propio límite: no gasta el de respuestas
+    if (d.accion === 'enviada') return marcaEnviada_(d.codigo, d.toque);   // tiene su propio límite: no gasta el de respuestas
     if (suma_('post') > 150) return json_({ ok: false, error: 'ocupado' });
     const codigo = normaliza_(d.codigo);
     const clave = normaliza_(d.clave);
@@ -703,10 +704,12 @@ function doPost(e) {
   }
 }
 
-// Isidora o Martín tocaron "Enviar" en Invitados: enviar.html avisa y aquí se anota la fecha en la columna P.
-// Responde con accion:'enviada' para que la página sepa que habló con esta versión del programa.
-function marcaEnviada_(c) {
+// Isidora o Martín tocaron el botón "Enviar por WhatsApp" de enviar.html: se anota la fecha en la columna P.
+// Solo vale con toque:1, que la página manda únicamente al tocar el botón. La primera versión marcaba al abrir
+// la página, y los celulares la abrían solos (cargan los links por adelantado): 9 marcas falsas el 6-12-2026.
+function marcaEnviada_(c, toque) {
   const responde = o => json_(Object.assign({ accion: 'enviada' }, o));
+  if (toque !== 1) return responde({ ok: false, error: 'datos' });
   const codigo = normaliza_(c);
   if (!/^[a-z0-9]{4,20}$/.test(codigo)) return responde({ ok: false, error: 'invitacion' });
   if (suma_('enviada') > 300 || contador_('enviada-falla') > 60) return responde({ ok: false, error: 'ocupado' });
