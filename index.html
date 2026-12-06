@@ -938,6 +938,9 @@ img { display: block; max-width: 100%; height: auto; }
     novios: 'Isidora y Martín',
     fecha: '2027-04-10T16:30:00-04:00',            // hora de llegada; Chile está en UTC-4 ese día
     zonaHoraria: 'America/Santiago',
+    // El plazo para confirmar es el 8 de febrero (Chile está en UTC-3 en febrero). Desde el 9 se sigue aceptando
+    // la respuesta, pero el texto cambia y la planilla la marca como tardía.
+    plazo: '2027-02-09T00:00:00-03:00',
     calendario: { inicio: '20270410T163000', fin: '20270411T030000' },
     lugar: { nombre: 'Parque Lo Arcaya', direccion: 'Av. Hernán Prieto 4829, Pirque, Región Metropolitana' },
     // Planilla de Google "Matrimonio Isidora y Martín - Invitados y confirmaciones" (aplicación web):
@@ -1076,6 +1079,21 @@ img { display: block; max-width: 100%; height: auto; }
   let cargada = false;                // true cuando llegaron los datos de la invitación (link personal)
   let fichas = [];                    // una por persona: { el, datos }
 
+  // Texto del plazo (#plazo). Antes del 9 de febrero: sin responder queda el de la página ("Recuerda completar…");
+  // ya respondido, "Puedes cambiar tu respuesta hasta el 8 de febrero". Después, avisa que el plazo terminó.
+  function textoPlazo(respondio) {
+    const fin = '8 de febrero';
+    if (Date.now() < new Date(CONFIG.plazo).getTime()) {
+      if (respondio) $('plazo').textContent = (pareja ? 'Pueden cambiar su respuesta' : 'Puedes cambiar tu respuesta') +
+        ' hasta el ' + fin + ' del 2027.';
+      return;
+    }
+    $('plazo').textContent = 'El plazo para confirmar terminó el ' + fin + '. ' + (respondio
+      ? 'Si algo cambió, ' + (pareja ? 'avísennos' : 'avísanos') + ' aquí.'
+      : (pareja ? 'Si aún no responden, háganlo' : 'Si aún no respondes, hazlo') + ' aquí lo antes posible.');
+  }
+  textoPlazo(false);
+
   function armaFichas(personas) {
     lista.textContent = '';
     fichas = personas.map((p, i) => {
@@ -1129,6 +1147,7 @@ img { display: block; max-width: 100%; height: auto; }
       $('seats').textContent = pareja ? 'Reservamos 2 lugares para ustedes.' : 'Reservamos 1 lugar para ti.';
       $('seats').hidden = false;
       if (pareja) $('vienes').textContent = '¡Solo faltan ustedes! ¿Vienen?';
+      textoPlazo(false);
 
       const falta = s => !String(s || '').trim();
       const personas = [{ titulo: titular, nombre: g.nombre, apellido: g.apellido,
@@ -1264,7 +1283,7 @@ img { display: block; max-width: 100%; height: auto; }
     const cancion = $('cancion-block').hidden ? '' : $('f-cancion').value.trim();
     if (cancion) linea('Canción: ', cancion);
     $('otra').textContent = pareja ? 'Cambiar nuestra respuesta' : 'Cambiar mi respuesta';
-    $('plazo').textContent = (pareja ? 'Pueden cambiar su respuesta' : 'Puedes cambiar tu respuesta') + ' hasta el 8 de febrero del 2027.';
+    textoPlazo(true);
     form.hidden = true;
     $('gracias').hidden = false;
     if (modo !== 'previa') $('gracias').focus();

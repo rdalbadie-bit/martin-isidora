@@ -18,6 +18,10 @@
  */
 
 const LINK_BASE = 'https://isidoraymartin.cl/?i=';
+// El plazo para confirmar es el 8 de febrero de 2027. Desde el 9 la respuesta se acepta igual, pero se marca en amarillo
+// (fecha en Invitados y Confirmaciones) y se cuenta en el Resumen.
+const PLAZO = 'DATE(2027,2,9)';
+const AMARILLO = ['#FFE8A3', '#6B4A00'];
 
 const H_INV = ['Código', 'Invitado de', 'Nombre', 'Apellido', 'Nombre acompañante', 'Apellido acompañante',
   'Teléfono', 'Link personal', 'Enviar por WhatsApp', 'Respondió', 'Asiste invitado', 'Asiste acompañante',
@@ -349,6 +353,10 @@ function formulasInvitados_(inv) {
     '=AND($G2<>"",NOT(OR(AND(' + L1 + '=9,LEFT(' + t1 + ',1)="9"),AND(' + L1 + '=11,LEFT(' + t1 + ',3)="569"),' +
     'AND(LEFT(' + t1 + ',2)<>"56",' + L1 + '>=10,' + L1 + '<=15,NOT(AND(' + L1 + '=10,LEFT(' + t1 + ',1)="9"))))))',
     inv.getRange('G2:G'), '#F8D7DA', '#8A1C2B');
+  // Respuestas tardías (después del 8 de febrero): fecha y respuesta en amarillo
+  reglaFormato_(inv, '$J2>=', '=AND($J2<>"",$J2>=' + PLAZO + ')', inv.getRange('J2:M'), AMARILLO[0], AMARILLO[1]);
+  inv.getRange('J1').setNote('Fecha de la última respuesta. En amarillo: respondió o cambió su respuesta después del ' +
+    '8 de febrero (el plazo para confirmar).');
 }
 
 // Confirmaciones: columna J "Estado". Si el código ya no está en Invitados (se borró o se cambió esa fila),
@@ -364,6 +372,8 @@ function formulasConfirmaciones_(conf) {
   [130, 70, 100, 100, 130, 130, 60, 160, 240, 130, 60].forEach((w, i) => conf.setColumnWidth(i + 1, w));
   conf.getRange('A1:K1').setBackground('#7B7D58').setFontColor('#ffffff').setFontWeight('bold');
   reglaFormato_(conf, '$J2="Invitación borrada"', '=$J2="Invitación borrada"', conf.getRange('A2:K'), '#F8D7DA', '#8A1C2B');
+  reglaFormato_(conf, '$A2>=', '=AND($A2<>"",$A2>=' + PLAZO + ')', conf.getRange('A2:A'), AMARILLO[0], AMARILLO[1]);
+  conf.getRange('A1').setNote('Fecha de la respuesta. En amarillo: llegó después del 8 de febrero (el plazo para confirmar).');
 }
 
 // Resumen: totales que cuentan solo las respuestas vigentes (de invitaciones que siguen en la lista).
@@ -384,13 +394,13 @@ function armaResumen_(res) {
     ['… invitadas de Martín', asisten(',Confirmaciones!C2:C,"Martín"')],
     ['Personas que no asisten', '=COUNTIFS(Confirmaciones!G2:G,"No"' + vig + ')'],
     ['Respuestas de invitaciones borradas (no se cuentan)', '=COUNTIF(Confirmaciones!J2:J,"Invitación borrada")'],
+    ['Invitaciones que respondieron después del 8 de febrero', '=COUNTIF(Invitados!J2:J,">="&' + PLAZO + ')'],
     ['Alimentación de quienes asisten', 'Personas'],
     ['Ninguna', dieta('Ninguna')],
     ['Vegetariano', dieta('Vegetariano')],
     ['Vegano', dieta('Vegano')],
     ['Celíaco', dieta('Celíaco')],
-    ['Otro', dieta('Otro*')],
-    ['', '']
+    ['Otro', dieta('Otro*')]
   ]);
   res.getRange('D1:F1').setValues([['Alergias y restricciones (detalle)', '', 'Canciones pedidas']]);
   res.getRange('D2').setFormula('=IFERROR(ARRAYFORMULA(FILTER({Confirmaciones!E2:E&" "&Confirmaciones!F2:F, Confirmaciones!H2:H}, ' +
@@ -422,14 +432,15 @@ function armaResumen_(res) {
     '"Sin grupo" = invitaciones sin grupo (o con un grupo que ya no está en la lista de la hoja Mesas). ' +
     'Las respuestas del link general no tienen grupo y no aparecen aquí.');
 
-  res.getRange('A1:A17').setFontWeight('bold');
-  res.getRange('A12:B12').setBackground('#F1EDE4');
+  res.getRange('A1:A18').setFontWeight('bold');
+  res.getRange('A13:B13').setBackground('#F1EDE4');
   res.getRange('D1:F1').setFontWeight('bold').setBackground('#F1EDE4');
   res.getRange('H1:M1').setFontWeight('bold').setBackground('#F1EDE4').setWrap(true).setVerticalAlignment('top');
   res.setColumnWidth(1, 330); res.setColumnWidth(2, 90); res.setColumnWidth(3, 40);
   res.setColumnWidth(4, 200); res.setColumnWidth(5, 220); res.setColumnWidth(6, 260); res.setColumnWidth(7, 30);
   res.setColumnWidth(8, 190); [9, 10, 11, 12, 13].forEach(col => res.setColumnWidth(col, 85));
   reglaFormato_(res, '$B$11>0', '=$B$11>0', res.getRange('A11:B11'), '#F8D7DA', '#8A1C2B');
+  reglaFormato_(res, '$B$12>0', '=$B$12>0', res.getRange('A12:B12'), AMARILLO[0], AMARILLO[1]);
   reglaFormato_(res, '$H2="Total"', '=$H2="Total"', res.getRange('H2:M'), '#F1EDE4');
   reglaFormato_(res, '$H2="Sin grupo"', '=AND($H2="Sin grupo",$I2>0)', res.getRange('H2:M'), '#F8D7DA', '#8A1C2B');
 }
