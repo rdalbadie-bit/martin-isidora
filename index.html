@@ -478,6 +478,19 @@ img { display: block; max-width: 100%; height: auto; }
 .p5 { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .p5 .envelope { width: 120px; }
 .p5 .title { font-size: 2.5rem; }
+/* Fecha límite para confirmar: recuadro tipo etiqueta, con la fecha grande */
+.plazo { display: grid; justify-items: center; gap: 12px; }
+.plazo .caps { margin: 0; }
+.plazo-caja {
+  margin: 2px 0 6px; padding: 12px 26px 11px; max-width: min(100%, 320px);
+  border: 2px solid var(--wine); border-radius: 6px; background: #FBF8F2;
+  box-shadow: 4px 4px 0 var(--wine); text-align: center; transform: rotate(-1.5deg);
+}
+.plazo-label { display: block; font-size: .8rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+  line-height: 1.5; color: var(--wine); text-wrap: balance; }
+.plazo-fecha { display: block; margin-top: 2px; font-family: var(--font-hand); font-weight: 400; font-size: 2.7rem;
+  line-height: 1.05; color: var(--wine); white-space: nowrap; }
+.plazo-anio { display: block; font-size: .8rem; letter-spacing: .3em; text-transform: uppercase; color: var(--ink-soft); }
 .rsvp { width: 100%; max-width: 380px; display: grid; gap: 12px; margin-top: 8px; text-align: left; }
 .yn { display: flex; justify-content: center; gap: 40px; border: 0; margin: 0 0 4px; padding: 0; }
 .yn label { display: inline-flex; align-items: center; gap: 10px; font-size: 1.15rem; cursor: pointer; }
@@ -849,7 +862,10 @@ img { display: block; max-width: 100%; height: auto; }
       <path d="M60 40 C57 35 50 37 53 43 L60 49 L67 43 C70 37 63 35 60 40 Z" fill="currentColor" fill-opacity=".2"/>
     </svg>
     <h2 class="title" id="vienes">¡Solo faltas tú! ¿Vienes?</h2>
-    <p class="caps" id="plazo">Recuerda completar este formulario.<br>Por favor hazlo antes del 8 de febrero del&nbsp;2027.</p>
+    <div class="plazo" id="plazo">
+      <p class="caps" id="plazo-texto">Recuerda completar este formulario.</p>
+      <p class="plazo-caja"><span class="plazo-label" id="plazo-label">Por favor hazlo hasta el</span> <strong class="plazo-fecha">8 de febrero</strong> <span class="plazo-anio">de 2027</span></p>
+    </div>
     <p class="seats" id="seats" hidden></p>
 
     <form class="rsvp" id="rsvp" novalidate>
@@ -1127,7 +1143,11 @@ img { display: block; max-width: 100%; height: auto; }
 
       $('seats').textContent = pareja ? 'Reservamos 2 lugares para ustedes.' : 'Reservamos 1 lugar para ti.';
       $('seats').hidden = false;
-      if (pareja) $('vienes').textContent = '¡Solo faltan ustedes! ¿Vienen?';
+      if (pareja) {
+        $('vienes').textContent = '¡Solo faltan ustedes! ¿Vienen?';
+        $('plazo-texto').textContent = 'Recuerden completar este formulario.';
+        $('plazo-label').textContent = 'Por favor háganlo hasta el';
+      }
 
       const falta = s => !String(s || '').trim();
       const personas = [{ titulo: titular, nombre: g.nombre, apellido: g.apellido,
@@ -1263,7 +1283,8 @@ img { display: block; max-width: 100%; height: auto; }
     const cancion = $('cancion-block').hidden ? '' : $('f-cancion').value.trim();
     if (cancion) linea('Canción: ', cancion);
     $('otra').textContent = pareja ? 'Cambiar nuestra respuesta' : 'Cambiar mi respuesta';
-    $('plazo').textContent = (pareja ? 'Pueden cambiar su respuesta' : 'Puedes cambiar tu respuesta') + ' hasta el 8 de febrero del 2027.';
+    $('plazo-texto').hidden = true;
+    $('plazo-label').textContent = (pareja ? 'Pueden cambiar su respuesta' : 'Puedes cambiar tu respuesta') + ' hasta el';
     form.hidden = true;
     $('gracias').hidden = false;
     if (modo !== 'previa') $('gracias').focus();
