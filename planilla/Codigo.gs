@@ -15,9 +15,12 @@
  * La invitación usa esta planilla como "aplicación web":
  *  - doGet(?id=código)  -> quién invita, nombre del invitado y del acompañante, y su respuesta si ya respondió.
  *  - doPost(respuesta)  -> guarda la confirmación de cada persona.
+ *  - doPost({accion:'enviada', codigo}) -> anota en Invitados (columna P) que se tocó "Enviar" (desde enviar.html).
  */
 
 const LINK_BASE = 'https://isidoraymartin.cl/?i=';
+const ENVIAR_BASE = 'https://isidoraymartin.cl/enviar.html';   // anota "Enviada" y abre WhatsApp
+const VERDE = ['#DDE8CF', '#3B4A1F'];
 // El plazo para confirmar es el 8 de febrero de 2027. Desde el 9 la respuesta se acepta igual, pero se marca en amarillo
 // (fecha en Invitados y Confirmaciones) y se cuenta en el Resumen.
 const PLAZO = 'DATE(2027,2,9)';
@@ -343,9 +346,11 @@ function formulasInvitados_(inv) {
   const texto = 'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(' +
     'IF(E2:E="",Mensaje!$B$1,IF(REGEXMATCH(LOWER(E2:E),"^acompa"),Mensaje!$B$3,Mensaje!$B$2)),' +
     '"{nombre}",C2:C),"{acompañante}",E2:E),"{novio}",IF(B2:B="Isidora","Martín","Isidora")),"{link}",H2:H)';
+  // "Enviar" pasa por isidoraymartin.cl/enviar.html, que anota la fecha en P y abre WhatsApp. Los datos van
+  // después del # (no viajan a ningún servidor): i = código, n = celular, t = mensaje.
   inv.getRange('I1').setFormula('={"Enviar por WhatsApp"; ARRAYFORMULA(IF((C2:C="")+(G2:G=""),, IF(B2:B="", "Falta: Invitado de", ' +
     'IF(A2:A="", "Falta el código", IF(' + calza + '=0, "Revisar teléfono", ' +
-    'HYPERLINK("https://wa.me/"&IF(' + L + '=9,"56","")&' + t + '&"?text="&ENCODEURL(' + texto + '),"Enviar"))))))}');
+    'HYPERLINK("' + ENVIAR_BASE + '#i="&A2:A&"&n="&IF(' + L + '=9,"56","")&' + t + '&"&t="&ENCODEURL(' + texto + '),"Enviar"))))))}');
   inv.getRange('G1').setNote('Celular chileno: 9 1234 5678 o +56 9 1234 5678. Extranjero: con su código de país ' +
     '(ej.: +54 9 11 1234 5678). Si el número no calza, en vez de "Enviar" aparece "Revisar teléfono" y la celda se pinta.');
   const t1 = 'REGEXREPLACE(TO_TEXT($G2),"[^0-9]","")', L1 = 'LEN(' + t1 + ')';
@@ -357,6 +362,16 @@ function formulasInvitados_(inv) {
   reglaFormato_(inv, '$J2>=', '=AND($J2<>"",$J2>=' + PLAZO + ')', inv.getRange('J2:M'), AMARILLO[0], AMARILLO[1]);
   inv.getRange('J1').setNote('Fecha de la última respuesta. En amarillo: respondió o cambió su respuesta después del ' +
     '8 de febrero (el plazo para confirmar).');
+
+  // P "Enviada": fecha en que se tocó "Enviar" (la anota enviar.html). Con fecha, la celda "Enviar" se pinta verde.
+  // Se puede borrar a mano (por ejemplo, si al final no se mandó el mensaje).
+  if (inv.getMaxColumns() < 16) inv.insertColumnsAfter(inv.getMaxColumns(), 16 - inv.getMaxColumns());
+  inv.getRange('P1').setValue('Enviada').setBackground('#6F1D2B').setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
+  inv.getRange('P2:P').setNumberFormat('dd-mm-yyyy hh:mm');
+  inv.setColumnWidth(16, 120);
+  inv.getRange('P1').setNote('Se llena sola cuando tocas "Enviar": queda la fecha y la celda "Enviar" se pinta verde. ' +
+    'Si al final no mandaste el mensaje, borra la fecha.');
+  reglaFormato_(inv, '$P2<>""', '=$P2<>""', inv.getRange('I2:I'), VERDE[0], VERDE[1]);
 }
 
 // Confirmaciones: columna J "Estado". Si el código ya no está en Invitados (se borró o se cambió esa fila),
@@ -630,10 +645,11 @@ function doPost(e) {
     // 1) Revisar el envío antes de tocar la planilla
     const cuerpo = String((e && e.postData && e.postData.contents) || '');
     if (!cuerpo || cuerpo.length > MAX_CUERPO) return json_({ ok: false, error: 'datos' });
-    if (suma_('post') > 150) return json_({ ok: false, error: 'ocupado' });
     let d;
     try { d = JSON.parse(cuerpo); } catch (x) { return json_({ ok: false, error: 'datos' }); }
     if (!d || typeof d !== 'object') return json_({ ok: false, error: 'datos' });
+    if (d.accion === 'enviada') return marcaEnviada_(d.codigo);   // tiene su propio límite: no gasta el de respuestas
+    if (suma_('post') > 150) return json_({ ok: false, error: 'ocupado' });
     const codigo = normaliza_(d.codigo);
     const clave = normaliza_(d.clave);
     if (codigo && !/^[a-z0-9]{4,20}$/.test(codigo)) return json_({ ok: false, error: 'invitacion' });
@@ -685,6 +701,19 @@ function doPost(e) {
   } finally {
     if (lock) lock.releaseLock();
   }
+}
+
+// Isidora o Martín tocaron "Enviar" en Invitados: enviar.html avisa y aquí se anota la fecha en la columna P.
+// Responde con accion:'enviada' para que la página sepa que habló con esta versión del programa.
+function marcaEnviada_(c) {
+  const responde = o => json_(Object.assign({ accion: 'enviada' }, o));
+  const codigo = normaliza_(c);
+  if (!/^[a-z0-9]{4,20}$/.test(codigo)) return responde({ ok: false, error: 'invitacion' });
+  if (suma_('enviada') > 300 || contador_('enviada-falla') > 60) return responde({ ok: false, error: 'ocupado' });
+  const inv = buscaInvitado_(codigo);
+  if (!inv) { suma_('enviada-falla'); return responde({ ok: false, error: 'invitacion' }); }
+  SpreadsheetApp.getActive().getSheetByName('Invitados').getRange(inv.fila, 16).setValue(new Date());
+  return responde({ ok: true });
 }
 
 // Una ficha del formulario: asistencia "si"/"no" y alimentación de la lista (u "Otro: …" con detalle).

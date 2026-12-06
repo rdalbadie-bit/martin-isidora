@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#6F1D2B">
+<title>Enviando invitación · Isidora y Martín</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<!--
+  Paso intermedio del botón "Enviar" de la planilla (hoja Invitados, columna I):
+  1) avisa a la planilla que esta invitación se envió (queda la fecha en la columna P y "Enviar" se pinta verde);
+  2) abre WhatsApp con el mensaje listo, igual que antes.
+  Los datos vienen después del # (i = código, n = celular, t = mensaje): el navegador no los manda a ningún servidor.
+-->
+<style>
+  :root { --paper: #F1EDE4; --wine: #6F1D2B; --olive: #7B7D58; --olive-dark: #5F6143; --ink: #2E2426; --ink-soft: #6E6163; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--paper); color: var(--ink);
+    font-family: "EB Garamond", Garamond, Georgia, "Times New Roman", serif;
+    display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px;
+    text-align: center;
+  }
+  main { max-width: 360px; }
+  h1 { font-weight: 400; font-size: 1.9rem; color: var(--wine); margin: 0 0 .4em; }
+  p { font-size: 1.1rem; line-height: 1.5; margin: 0 0 1.2em; }
+  #estado { color: var(--ink-soft); min-height: 3em; }
+  #estado.mal { color: var(--wine); font-weight: 700; }
+  .pill {
+    display: inline-block; background: var(--olive); color: #fff; text-decoration: none;
+    font-size: 1.1rem; padding: 12px 26px; border-radius: 999px; box-shadow: 0 2px 0 var(--olive-dark);
+  }
+  .pill:hover { background: var(--olive-dark); }
+  .pill:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Isidora &amp; Martín</h1>
+  <p id="estado" role="status" aria-live="polite">Anotando en la planilla que esta invitación se envió…</p>
+  <a id="abrir" class="pill" hidden>Abrir WhatsApp</a>
+</main>
+<script>
+(function () {
+  'use strict';
+  var API = 'https://script.google.com/macros/s/AKfycbwIhCF1jyf85uTxaTh8OkXzsY4yOnXeptWwI8x9eJTtniioYexLIlkbC8urvcnQxWETnw/exec';
+  var ESPERA = 8000;   // si la planilla no responde en este tiempo, se avisa y se deja el botón
+
+  var estado = document.getElementById('estado');
+  var abrir = document.getElementById('abrir');
+  var m = /^i=([A-Za-z0-9]{4,20})&n=(\d{8,15})&t=(.*)$/.exec(location.hash.slice(1));
+  if (!m) {
+    estado.className = 'mal';
+    estado.textContent = 'Este link no está completo. Vuelve a la planilla y toca "Enviar" otra vez.';
+    return;
+  }
+  var texto = m[3];
+  try { texto = encodeURIComponent(decodeURIComponent(texto)); } catch (e) { /* se usa tal como vino */ }
+  var wa = 'https://wa.me/' + m[2] + '?text=' + texto;
+  abrir.href = wa;
+  abrir.hidden = false;
+  // Saca el celular y el mensaje de la barra de direcciones y del historial
+  try { history.replaceState(null, '', location.pathname); } catch (e) { /* no importa */ }
+
+  var listo = false;
+  function termina(r) {
+    if (listo) return;
+    listo = true;
+    if (r && r.accion === 'enviada' && r.ok) {
+      estado.textContent = 'Listo: quedó marcada como enviada. Abriendo WhatsApp…';
+      location.replace(wa);
+      return;
+    }
+    estado.className = 'mal';
+    estado.textContent = r === null
+      ? 'La planilla no respondió a tiempo: revisa después si "Enviar" quedó en verde. Puedes seguir igual.'
+      : (r && r.error === 'invitacion'
+        ? 'Esta invitación ya no está en la planilla (¿se cambió el código?). No se marcó como enviada.'
+        : 'No se pudo marcar como enviada en la planilla. Puedes seguir igual y anotarla a mano.');
+    abrir.textContent = 'Abrir WhatsApp igual';
+    abrir.focus();
+  }
+  setTimeout(function () { termina(null); }, ESPERA);
+  fetch(API, { method: 'POST', body: JSON.stringify({ accion: 'enviada', codigo: m[1] }) })
+    .then(function (res) { return res.json(); })
+    .then(termina, function () { termina(false); });
+})();
+</script>
+</body>
+</html>
