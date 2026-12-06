@@ -403,13 +403,14 @@ function armaResumen_(res) {
   res.getRange('H2').setFormula('=LET(nombre, Invitados!C2:C, acomp, Invitados!E2:E, grupo, Invitados!N2:N, ' +
     'respondio, Invitados!J2:J, asisteInv, Invitados!K2:K, asisteAco, Invitados!L2:L, confirmadas, Invitados!M2:M, ' +
     'grupos, UNIQUE(FILTER(Mesas!O2:O, Mesas!O2:O<>"")), ' +
-    'gInv, ARRAYFORMULA(COUNTIFS(grupo, grupos, nombre, "<>")), ' +
-    'gPer, ARRAYFORMULA(gInv + COUNTIFS(grupo, grupos, nombre, "<>", acomp, "<>")), ' +
-    'gAsi, ARRAYFORMULA(SUMIFS(confirmadas, grupo, grupos, nombre, "<>")), ' +
-    'gNoAsi, ARRAYFORMULA(COUNTIFS(grupo, grupos, nombre, "<>", asisteInv, "No") + ' +
-    'COUNTIFS(grupo, grupos, nombre, "<>", asisteAco, "No")), ' +
-    'gSinResp, ARRAYFORMULA(COUNTIFS(grupo, grupos, nombre, "<>", respondio, "") + ' +
-    'COUNTIFS(grupo, grupos, nombre, "<>", acomp, "<>", respondio, "")), ' +
+    // Con MAP, un grupo a la vez: SUMIFS no se expande dentro de ARRAYFORMULA.
+    'gInv, MAP(grupos, LAMBDA(x, COUNTIFS(grupo, x, nombre, "<>"))), ' +
+    'gPer, MAP(grupos, LAMBDA(x, COUNTIFS(grupo, x, nombre, "<>") + COUNTIFS(grupo, x, nombre, "<>", acomp, "<>"))), ' +
+    'gAsi, MAP(grupos, LAMBDA(x, SUMIFS(confirmadas, grupo, x, nombre, "<>"))), ' +
+    'gNoAsi, MAP(grupos, LAMBDA(x, COUNTIFS(grupo, x, nombre, "<>", asisteInv, "No") + ' +
+    'COUNTIFS(grupo, x, nombre, "<>", asisteAco, "No"))), ' +
+    'gSinResp, MAP(grupos, LAMBDA(x, COUNTIFS(grupo, x, nombre, "<>", respondio, "") + ' +
+    'COUNTIFS(grupo, x, nombre, "<>", acomp, "<>", respondio, ""))), ' +
     'tInv, COUNTIF(nombre, "<>"), tPer, tInv + COUNTIFS(nombre, "<>", acomp, "<>"), ' +
     'tAsi, SUMIFS(confirmadas, nombre, "<>"), ' +
     'tNoAsi, COUNTIFS(nombre, "<>", asisteInv, "No") + COUNTIFS(nombre, "<>", asisteAco, "No"), ' +
