@@ -21,10 +21,10 @@
   body {
     background: var(--paper); color: var(--ink);
     font-family: "EB Garamond", Garamond, Georgia, "Times New Roman", serif;
-    display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px;
-    text-align: center;
+    padding: 24px; text-align: center;
   }
-  main { max-width: 360px; }
+  /* Sin flex en body: algunas extensiones del navegador meten elementos en body y empujaban el contenido */
+  main { max-width: 360px; margin: 18vh auto 0; }
   h1 { font-weight: 400; font-size: 1.9rem; color: var(--wine); margin: 0 0 .4em; }
   p { font-size: 1.1rem; line-height: 1.5; margin: 0 0 1.2em; }
   #estado { color: var(--ink-soft); }
