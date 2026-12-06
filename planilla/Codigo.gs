@@ -436,7 +436,7 @@ function armaResumen_(res) {
   res.getRange('A13:B13').setBackground('#F1EDE4');
   res.getRange('D1:F1').setFontWeight('bold').setBackground('#F1EDE4');
   res.getRange('H1:M1').setFontWeight('bold').setBackground('#F1EDE4').setWrap(true).setVerticalAlignment('top');
-  res.setColumnWidth(1, 330); res.setColumnWidth(2, 90); res.setColumnWidth(3, 40);
+  res.setColumnWidth(1, 400); res.setColumnWidth(2, 90); res.setColumnWidth(3, 40);
   res.setColumnWidth(4, 200); res.setColumnWidth(5, 220); res.setColumnWidth(6, 260); res.setColumnWidth(7, 30);
   res.setColumnWidth(8, 190); [9, 10, 11, 12, 13].forEach(col => res.setColumnWidth(col, 85));
   reglaFormato_(res, '$B$11>0', '=$B$11>0', res.getRange('A11:B11'), '#F8D7DA', '#8A1C2B');
