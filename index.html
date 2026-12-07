@@ -384,6 +384,13 @@ img { display: block; max-width: 100%; height: auto; }
 .env.opening .env-seal::after { animation: none; }
 .intro-hint { font-family: var(--font-hand); font-size: 2.1rem; line-height: 1.1; transition: opacity .4s; }
 .intro.is-opening .intro-hint { opacity: 0; }
+/* Mesa del invitado, arriba del sobre: la planilla la manda solo desde el día antes del matrimonio */
+/* Ocupa parte del espacio libre sobre el sobre (.stage padding-top), que solo se usa al abrirlo: ahí la mesa ya se fue */
+.intro-mesa { margin: 0 0 calc(var(--envw) * -.28); position: relative; z-index: 1; text-align: center; color: var(--on-wine); line-height: 1; transition: opacity .25s; }
+.intro-mesa small { display: block; font-family: var(--font-hand); font-size: 2.1rem; }
+.intro-mesa b { display: block; font-family: var(--font-serif); font-weight: 500; font-size: 3.6rem; margin-top: 2px; }
+.intro-mesa.largo b { font-size: 2.4rem; }
+.intro.is-opening .intro-mesa { opacity: 0; }
 @keyframes bob { 50% { transform: translateY(5px); } }
 
 /* ---------- Plana 2: cuenta regresiva y lugar ---------- */
@@ -1143,6 +1150,21 @@ img { display: block; max-width: 100%; height: auto; }
       to.appendChild(para);
       lineas.forEach(t => { const s = document.createElement('span'); s.textContent = t; to.appendChild(s); });
       to.classList.toggle('largo', pareja || titular.length > 18);
+
+      // Mesa arriba del sobre: la planilla la manda solo desde el día antes del matrimonio
+      const mesa = String(g.mesa || '').trim();
+      if (mesa && !$('intro-mesa')) {
+        const caja = document.createElement('p');
+        caja.id = 'intro-mesa';
+        caja.className = 'intro-mesa' + (mesa.length > 3 ? ' largo' : '');
+        const rotulo = document.createElement('small');
+        rotulo.textContent = pareja ? 'Su mesa' : 'Tu mesa';
+        const numero = document.createElement('b');
+        numero.textContent = mesa;
+        caja.append(rotulo, numero);
+        const stage = document.querySelector('#intro .stage');
+        stage.parentNode.insertBefore(caja, stage);
+      }
 
       $('seats').textContent = pareja ? 'Reservamos 2 lugares para ustedes.' : 'Reservamos 1 lugar para ti.';
       $('seats').hidden = false;

@@ -14,6 +14,7 @@
  *
  * La invitación usa esta planilla como "aplicación web":
  *  - doGet(?id=código)  -> quién invita, nombre del invitado y del acompañante, y su respuesta si ya respondió.
+ *                          Desde el 9 de abril de 2027 también su mesa.
  *  - doPost(respuesta)  -> guarda la confirmación de cada persona.
  *  - doPost({accion:'enviada', codigo, toque:1}) -> anota en Invitados (columna P) que se tocó "Enviar por
  *    WhatsApp" en enviar.html.
@@ -26,6 +27,9 @@ const VERDE = ['#DDE8CF', '#3B4A1F'];
 // (fecha en Invitados y Confirmaciones) y se cuenta en el Resumen.
 const PLAZO = 'DATE(2027,2,9)';
 const AMARILLO = ['#FFE8A3', '#6B4A00'];
+// Desde el día antes del matrimonio (viernes 9 de abril de 2027, hora de Chile), cada link muestra la mesa de esa
+// invitación (Invitados, columna O) arriba del sobre. Antes de esa fecha la mesa no viaja por el link.
+const MESA_DESDE = new Date('2027-04-09T00:00:00-04:00');
 
 const H_INV = ['Código', 'Invitado de', 'Nombre', 'Apellido', 'Nombre acompañante', 'Apellido acompañante',
   'Teléfono', 'Link personal', 'Enviar por WhatsApp', 'Respondió', 'Asiste invitado', 'Asiste acompañante',
@@ -610,14 +614,24 @@ function doGet(e) {
   const d = inv.datos.map(x => String(x).trim());
   const conAcompanante = d[4] !== '' || d[5] !== '';
   const sinNombre = conAcompanante && (d[4] === '' || /^acompa/i.test(d[4]));
-  return json_({
+  const out = {
     ok: true,
     de: d[1],
     nombre: d[2],
     apellido: d[3],
     acompanante: conAcompanante ? { nombre: sinNombre ? '' : d[4], apellido: sinNombre ? '' : d[5] } : null,
     respuesta: respuestaPrevia_(id)
-  });
+  };
+  const mesa = mesaInvitacion_(inv.fila);
+  if (mesa) out.mesa = mesa;
+  return json_(out);
+}
+
+// Mesa de la invitación (Invitados, columna O), solo desde MESA_DESDE. Si dice "Mesa 7" se deja en "7".
+function mesaInvitacion_(fila) {
+  if (Date.now() < MESA_DESDE.getTime()) return '';
+  const celda = SpreadsheetApp.getActive().getSheetByName('Invitados').getRange(fila, 15);
+  return String(celda.getDisplayValue() || '').trim().replace(/^mesa\s+/i, '').slice(0, 20);
 }
 
 // Respuesta ya guardada para este código, sin alimentación ni alergias (datos de salud: no viajan por el link).
